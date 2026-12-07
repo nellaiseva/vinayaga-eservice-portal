@@ -1,5 +1,7 @@
 package com.eservice1.document.controller;
 
+import com.eservice1.document.dto.RequestDocumentStatusSummaryDTO;
+import com.eservice1.document.service.DocumentService;
 import com.eservice1.submission.entity.UploadedDocument;
 import com.eservice1.submission.repository.UploadedDocumentRepository;
 import com.eservice1.submission.service.RealFileUploadService;
@@ -18,15 +20,27 @@ public class DocumentController {
     private final RealFileUploadService uploadService;
     private final UploadedDocumentRepository documentRepository;
     private final RequestAccessService requestAccessService;
+    private final DocumentService documentService;
 
     public DocumentController(
             UploadedDocumentRepository documentRepository,
             RealFileUploadService uploadService,
             RequestAccessService requestAccessService
     ) {
+        this(documentRepository, uploadService, requestAccessService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DocumentController(
+            UploadedDocumentRepository documentRepository,
+            RealFileUploadService uploadService,
+            RequestAccessService requestAccessService,
+            DocumentService documentService
+    ) {
         this.documentRepository = documentRepository;
         this.uploadService = uploadService;
         this.requestAccessService = requestAccessService;
+        this.documentService = documentService;
     }
 
     @PostMapping("/upload")
@@ -110,5 +124,15 @@ public class DocumentController {
                         requestId,
                         true
                 );
+    }
+
+    @GetMapping("/request/{requestId}/status")
+    public RequestDocumentStatusSummaryDTO getRequestDocumentStatus(
+            @PathVariable Long requestId,
+            Authentication authentication
+    ) {
+        requestAccessService.requireRequestAccess(requestId, authentication);
+
+        return documentService.getRequestDocumentStatus(requestId);
     }
 }

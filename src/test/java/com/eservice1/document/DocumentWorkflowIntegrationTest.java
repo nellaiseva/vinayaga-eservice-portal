@@ -329,4 +329,122 @@ public class DocumentWorkflowIntegrationTest {
                         .with(SecurityMockMvcRequestPostProcessors.user(EMP_UNASSIGNED_PHONE).authorities(() -> "EMPLOYEE")))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("Regression: All optional skipped, mandatory skipped->pending, optional uploaded, disabled excluded")
+    void testOptionalMandatoryAndDisabledDocumentStatusRegression() throws Exception {
+        // Create service with 1 Mandatory, 2 Optional, and 1 Disabled document
+        MvcResult svcRes = mockMvc.perform(post("/admin/services")
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "serviceName": "Regression Doc Service",
+                                  "description": "Regression test service",
+                                  "active": true,
+                                  "documents": ["Aadhaar", "Aadhaar Card", "Passport Photo", "Disabled Form"]
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long serviceId = objectMapper.readTree(svcRes.getResponse().getContentAsString()).get("id").asLong();
+        createdServiceIds.add(serviceId);
+
+        JsonNode docs = objectMapper.readTree(mockMvc.perform(get("/admin/services/" + serviceId + "/documents")
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER")))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+
+        Long aadhaarId = docs.get(0).get("id").asLong();
+        Long aadhaarCardId = docs.get(1).get("id").asLong();
+        Long photoId = docs.get(2).get("id").asLong();
+        Long disabledId = docs.get(3).get("id").asLong();
+
+        // Aadhaar = Mandatory, Aadhaar Card = Optional, Passport Photo = Optional, Disabled Form = Disabled
+        mockMvc.perform(put("/admin/services/" + serviceId + "/documents/" + aadhaarId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentName\":\"Aadhaar\",\"mandatory\":true,\"active\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/admin/services/" + serviceId + "/documents/" + aadhaarCardId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentName\":\"Aadhaar Card\",\"mandatory\":false,\"active\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/admin/services/" + serviceId + "/documents/" + photoId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentName\":\"Passport Photo\",\"mandatory\":false,\"active\":true}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/admin/services/" + serviceId + "/documents/" + disabledId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(OWNER_PHONE).authorities(() -> "OWNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"documentName\":\"Disabled Form\",\"mandatory\":true,\"active\":false}"))
+                .andExpect(status().isOk());
+
+        // Disabled document must be excluded from customer application documents endpoint
+        mockMvc.perform(get("/services/" + serviceId + "/documents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[?(@.documentName=='Disabled Form')]").isEmpty());
+
+        // Case A: Mandatory skipped + All optional skipped -> submission succeeds, mandatory is PENDING, optionals are OPTIONAL_SKIPPED
+        String reqPayload = "{\"customerName\":\"Integration Customer 1\",\"phoneNumber\":\"" + CUST1_PHONE + "\",\"serviceId\":" + serviceId + "}";
+        MvcResult reqARes = mockMvc.perform(post("/requests")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reqPayload))
+                .andExpect(status().isOk())
+                .andReturn();
+        Long reqAId = objectMapper.readTree(reqARes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/documents/request/" + reqAId + "/status")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalActiveDocuments").value(3))
+                .andExpect(jsonPath("$.uploadedCount").value(0))
+                .andExpect(jsonPath("$.pendingMandatoryCount").value(1))
+                .andExpect(jsonPath("$.skippedOptionalCount").value(2))
+                .andExpect(jsonPath("$.documents[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.documents[1].status").value("OPTIONAL_SKIPPED"))
+                .andExpect(jsonPath("$.documents[2].status").value("OPTIONAL_SKIPPED"));
+
+        // Case B: Upload optional document "Aadhaar Card" ONLY -> must NOT falsely mark Mandatory "Aadhaar" as uploaded!
+        MockMultipartFile optFile = new MockMultipartFile("file", "opt_aadhaar_card.pdf", "application/pdf", "opt-pdf".getBytes());
+        mockMvc.perform(multipart("/documents/upload")
+                        .file(optFile)
+                        .param("requestId", String.valueOf(reqAId))
+                        .param("documentName", "Aadhaar Card")
+                        .param("documentType", "Aadhaar Card")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/documents/request/" + reqAId + "/status")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uploadedCount").value(1))
+                .andExpect(jsonPath("$.pendingMandatoryCount").value(1))
+                .andExpect(jsonPath("$.skippedOptionalCount").value(1))
+                .andExpect(jsonPath("$.documents[0].status").value("PENDING"))
+                .andExpect(jsonPath("$.documents[1].status").value("UPLOADED"))
+                .andExpect(jsonPath("$.documents[2].status").value("OPTIONAL_SKIPPED"));
+
+        // Case C: Upload missing mandatory document later -> pendingMandatoryCount becomes 0
+        MockMultipartFile mandFile = new MockMultipartFile("file", "aadhaar.pdf", "application/pdf", "mand-pdf".getBytes());
+        mockMvc.perform(multipart("/documents/upload")
+                        .file(mandFile)
+                        .param("requestId", String.valueOf(reqAId))
+                        .param("documentName", "Aadhaar")
+                        .param("documentType", "Aadhaar")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER")))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/documents/request/" + reqAId + "/status")
+                        .with(SecurityMockMvcRequestPostProcessors.user(CUST1_PHONE).authorities(() -> "CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uploadedCount").value(2))
+                .andExpect(jsonPath("$.pendingMandatoryCount").value(0))
+                .andExpect(jsonPath("$.skippedOptionalCount").value(1))
+                .andExpect(jsonPath("$.documents[0].status").value("UPLOADED"));
+    }
 }

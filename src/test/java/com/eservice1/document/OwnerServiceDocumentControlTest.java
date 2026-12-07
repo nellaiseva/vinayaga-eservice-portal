@@ -6,6 +6,7 @@ import com.eservice1.common.exception.GlobalExceptionHandler;
 import com.eservice1.common.exception.InvalidOperationException;
 import com.eservice1.config.SecurityConfig;
 import com.eservice1.document.dto.DocumentRequest;
+import com.eservice1.document.dto.RequestDocumentStatusSummaryDTO;
 import com.eservice1.document.entity.RequiredDocument;
 import com.eservice1.document.repository.RequiredDocumentRepository;
 import com.eservice1.document.service.DocumentService;
@@ -25,6 +26,7 @@ import com.eservice1.servicecategory.service.ServiceCategoryService;
 import com.eservice1.storage.StorageService;
 import com.eservice1.submission.dto.CustomerRequestDTO;
 import com.eservice1.submission.entity.CustomerRequest;
+import com.eservice1.submission.entity.UploadedDocument;
 import com.eservice1.submission.repository.CustomerRequestRepository;
 import com.eservice1.submission.repository.PaymentAuditLogRepository;
 import com.eservice1.submission.repository.UploadedDocumentRepository;
@@ -358,5 +360,55 @@ public class OwnerServiceDocumentControlTest {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         var response = handler.handleMaxUploadSize(new MaxUploadSizeExceededException(20L * 1024 * 1024));
         assertEquals(413, response.getStatusCode().value());
+    }
+
+    @Test
+    @DisplayName("Document status calculation distinguishes PENDING mandatory, OPTIONAL_SKIPPED, UPLOADED, and historical uploads")
+    void testDocumentStatusCalculationSourceOfTruth() {
+        DocumentRequest d1 = new DocumentRequest();
+        d1.setDocumentName("Aadhaar");
+        d1.setMandatory(true);
+        d1.setActive(true);
+        adminDocumentController.addDocument(1L, d1);
+
+        DocumentRequest d2 = new DocumentRequest();
+        d2.setDocumentName("Aadhaar Card");
+        d2.setMandatory(false);
+        d2.setActive(true);
+        adminDocumentController.addDocument(1L, d2);
+
+        DocumentRequest d3 = new DocumentRequest();
+        d3.setDocumentName("Disabled Doc");
+        d3.setMandatory(true);
+        d3.setActive(false);
+        adminDocumentController.addDocument(1L, d3);
+
+        CustomerRequest req = new CustomerRequest();
+        ReflectionTestUtils.setField(req, "id", 77L);
+        req.setService(communityService);
+        when(customerRequestRepository.findById(77L)).thenReturn(Optional.of(req));
+
+        UploadedDocument optUpload = new UploadedDocument();
+        ReflectionTestUtils.setField(optUpload, "id", 901L);
+        optUpload.setDocumentName("Aadhaar Card");
+        optUpload.setDocumentType("Aadhaar Card");
+
+        UploadedDocument historicalUpload = new UploadedDocument();
+        ReflectionTestUtils.setField(historicalUpload, "id", 902L);
+        historicalUpload.setDocumentName("Disabled Doc");
+        historicalUpload.setDocumentType("Disabled Doc");
+
+        when(uploadedDocumentRepository.findByRequest_IdAndResultDocument(77L, false))
+                .thenReturn(List.of(optUpload, historicalUpload));
+
+        RequestDocumentStatusSummaryDTO summary = documentService.getRequestDocumentStatus(77L);
+        assertEquals(2, summary.getTotalActiveDocuments());
+        assertEquals(1, summary.getUploadedCount());
+        assertEquals(1, summary.getPendingMandatoryCount());
+        assertEquals(0, summary.getSkippedOptionalCount());
+        assertEquals("PENDING", summary.getDocuments().get(0).getStatus());
+        assertEquals("UPLOADED", summary.getDocuments().get(1).getStatus());
+        assertEquals(1, summary.getHistoricalOrAdditionalDocuments().size());
+        assertEquals(902L, summary.getHistoricalOrAdditionalDocuments().get(0).getId());
     }
 }

@@ -18,6 +18,7 @@ function RequestDetails() {
     const [documents, setDocuments] =
         useState([]);
     const [requiredDocuments, setRequiredDocuments] = useState([]);
+    const [documentStatusSummary, setDocumentStatusSummary] = useState(null);
     const [uploadingDocKey, setUploadingDocKey] = useState(null);
     const [uploadActionError, setUploadActionError] = useState("");
     const [uploadActionSuccess, setUploadActionSuccess] = useState("");
@@ -63,18 +64,24 @@ function RequestDetails() {
 
     const reloadCustomerDocuments = async () => {
         const token = localStorage.getItem("token");
-        const [customerRes, resultRes] = await Promise.all([
+        const [customerRes, resultRes, statusRes] = await Promise.all([
             axios.get(`${API_URL}/documents/request/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             }),
             axios.get(`${API_URL}/documents/request/${id}/results`, {
                 headers: { Authorization: `Bearer ${token}` }
-            })
+            }),
+            axios.get(`${API_URL}/documents/request/${id}/status`, {
+                headers: { Authorization: `Bearer ${token}` }
+            }).catch(() => ({ data: null }))
         ]);
         setDocuments([
             ...(customerRes.data || []),
             ...(resultRes.data || [])
         ]);
+        if (statusRes?.data) {
+            setDocumentStatusSummary(statusRes.data);
+        }
     };
 
     useEffect(() => {
@@ -92,7 +99,8 @@ function RequestDetails() {
                     requestRes,
                     formResponse,
                     customerRes,
-                    resultRes
+                    resultRes,
+                    statusRes
                 ] = await Promise.all([
 
                     axios.get(
@@ -133,7 +141,17 @@ function RequestDetails() {
                                     `Bearer ${token}`
                             }
                         }
-                    )
+                    ),
+
+                    axios.get(
+                        `${API_URL}/documents/request/${id}/status`,
+                        {
+                            headers: {
+                                Authorization:
+                                    `Bearer ${token}`
+                            }
+                        }
+                    ).catch(() => ({ data: null }))
 
                 ]);
 
@@ -144,6 +162,10 @@ function RequestDetails() {
                     ...customerRes.data,
                     ...resultRes.data
                 ]);
+
+                if (statusRes?.data) {
+                    setDocumentStatusSummary(statusRes.data);
+                }
 
                 if (requestRes.data?.service?.id) {
                     try {
@@ -249,41 +271,63 @@ function RequestDetails() {
     const normalizeDocKey = (val) => (val || "").trim().toLowerCase();
 
     const matchedUploadIds = new Set();
-    const documentChecklist = (requiredDocuments || []).map(reqDoc => {
-        const targetKey = normalizeDocKey(reqDoc.documentName);
-        const matches = customerDocuments.filter(upDoc => {
-            const upType = normalizeDocKey(upDoc.documentType || upDoc.documentName);
-            const upName = normalizeDocKey(upDoc.documentName);
-            const isMatch = upType === targetKey || upName === targetKey || upName.startsWith(`${targetKey} `);
-            if (isMatch) {
-                matchedUploadIds.add(upDoc.id);
+    const documentChecklist = documentStatusSummary?.documents
+        ? documentStatusSummary.documents.map(item => {
+            const mappedStatus = item.status === "PENDING"
+                ? "MISSING_PENDING"
+                : item.status === "UPLOADED"
+                    ? "UPLOADED"
+                    : "OPTIONAL_SKIPPED";
+            return {
+                reqDoc: {
+                    id: item.requiredDocumentId,
+                    documentName: item.documentName,
+                    mandatory: item.mandatory,
+                    active: item.active,
+                    displayOrder: item.displayOrder
+                },
+                isMandatory: item.mandatory !== false,
+                uploads: item.uploadedDocuments || [],
+                status: mappedStatus
+            };
+        })
+        : (requiredDocuments || []).filter(reqDoc => reqDoc.active !== false).map(reqDoc => {
+            const targetKey = normalizeDocKey(reqDoc.documentName);
+            const matches = customerDocuments.filter(upDoc => {
+                const upType = normalizeDocKey(upDoc.documentType || upDoc.documentName);
+                const upName = normalizeDocKey(upDoc.documentName);
+                const isNumberedSuffix = upName.startsWith(`${targetKey} `)
+                    && /^\d+$/.test(upName.slice(targetKey.length + 1).trim());
+                const isMatch = upType === targetKey || upName === targetKey || isNumberedSuffix;
+                if (isMatch) {
+                    matchedUploadIds.add(upDoc.id);
+                }
+                return isMatch;
+            });
+
+            const isMandatory = reqDoc.mandatory !== false;
+            let status = "OPTIONAL_SKIPPED";
+            if (matches.length > 0) {
+                status = "UPLOADED";
+            } else if (isMandatory) {
+                status = "MISSING_PENDING";
             }
-            return isMatch;
+
+            return {
+                reqDoc,
+                isMandatory,
+                uploads: matches,
+                status
+            };
         });
 
-        const isMandatory = reqDoc.mandatory !== false;
-        let status = "OPTIONAL_SKIPPED";
-        if (matches.length > 0) {
-            status = "UPLOADED";
-        } else if (isMandatory) {
-            status = "MISSING_PENDING";
-        }
+    const extraOrHistoricalDocuments = documentStatusSummary?.historicalOrAdditionalDocuments
+        ? documentStatusSummary.historicalOrAdditionalDocuments
+        : customerDocuments.filter(doc => !matchedUploadIds.has(doc.id));
 
-        return {
-            reqDoc,
-            isMandatory,
-            uploads: matches,
-            status
-        };
-    });
-
-    const extraOrHistoricalDocuments = customerDocuments.filter(
-        doc => !matchedUploadIds.has(doc.id)
-    );
-
-    const pendingMandatoryCount = documentChecklist.filter(
-        item => item.status === "MISSING_PENDING"
-    ).length;
+    const pendingMandatoryCount = documentStatusSummary
+        ? documentStatusSummary.pendingMandatoryCount
+        : documentChecklist.filter(item => item.status === "MISSING_PENDING").length;
 
     const handleLateUpload = async (reqDocName, file, existingCount) => {
         if (!file) return;
@@ -392,7 +436,7 @@ function RequestDetails() {
                     Authorization: `Bearer ${token}`
                 }
             });
-            setDocuments(prev => prev.filter(d => d.id !== documentToDelete.id));
+            await reloadCustomerDocuments();
             setDocumentToDelete(null);
         } catch (err) {
             console.error("Failed to delete document:", err);

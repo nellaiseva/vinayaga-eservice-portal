@@ -180,6 +180,23 @@ function ServiceDocuments() {
         if (isSubmitting) return;
         setSubmissionError("");
 
+        // File-level validation: block only if the user selected an invalid/oversized file
+        // and hasn't cleared or replaced it yet. Never block for skipped optional or mandatory documents.
+        const hasInvalidFileErrors = requiredDocuments.some(doc =>
+            getEntries(doc.documentName).some(entry => Boolean(entry.error))
+        );
+        if (hasInvalidFileErrors) {
+            setSubmissionError("Please clear or replace the invalid file(s) before submitting.");
+            return;
+        }
+
+        const pendingMandatoryDocs = requiredDocuments.filter(doc => {
+            const isMandatory = doc.mandatory !== false;
+            if (!isMandatory) return false;
+            const entries = getEntries(doc.documentName);
+            return !entries.some(entry => entry.file != null);
+        });
+
         setIsSubmitting(true);
 
         try {
@@ -259,7 +276,13 @@ function ServiceDocuments() {
                 }
             }
 
-            alert("Application Submitted Successfully");
+            if (pendingMandatoryDocs.length > 0) {
+                alert(
+                    `Application Submitted Successfully. ${pendingMandatoryDocs.length} mandatory document(s) are marked as pending and can be uploaded later from Request Details.`
+                );
+            } else {
+                alert("Application Submitted Successfully");
+            }
             navigate("/my-requests");
         } catch (error) {
             console.error(error);
@@ -275,7 +298,7 @@ function ServiceDocuments() {
         publicApi
             .get(`/services/${id}/documents`)
             .then(res => {
-                const docs = res.data || [];
+                const docs = (res.data || []).filter(doc => doc.active !== false);
                 setRequiredDocuments(docs);
                 setDocumentGroups(prev => {
                     const next = { ...prev };

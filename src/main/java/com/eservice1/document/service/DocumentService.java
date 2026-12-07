@@ -3,10 +3,14 @@ package com.eservice1.document.service;
 import com.eservice1.common.exception.InvalidOperationException;
 import com.eservice1.common.exception.ResourceNotFoundException;
 import com.eservice1.document.dto.DocumentRequest;
+import com.eservice1.document.dto.RequestDocumentStatusDTO;
+import com.eservice1.document.dto.RequestDocumentStatusSummaryDTO;
 import com.eservice1.document.entity.RequiredDocument;
 import com.eservice1.document.repository.RequiredDocumentRepository;
 import com.eservice1.service.entity.PortalService;
 import com.eservice1.service.repository.PortalServiceRepository;
+import com.eservice1.submission.entity.CustomerRequest;
+import com.eservice1.submission.entity.UploadedDocument;
 import com.eservice1.submission.repository.CustomerRequestRepository;
 import com.eservice1.submission.repository.UploadedDocumentRepository;
 import org.springframework.stereotype.Service;
@@ -14,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class DocumentService {
@@ -199,6 +205,106 @@ public class DocumentService {
 
     public List<RequiredDocument> getActiveDocuments(Long serviceId) {
         return documentRepository.findByServiceIdAndActiveTrueOrderByDisplayOrderAscIdAsc(serviceId);
+    }
+
+    /**
+     * Computes document status for a customer request using the service's
+     * active document configuration (mandatory vs optional) as the source of truth.
+     * - Missing mandatory documents -> PENDING
+     * - Missing optional documents -> OPTIONAL_SKIPPED (never pending)
+     * - Historical/disabled/renamed uploaded documents are preserved intact.
+     */
+    public RequestDocumentStatusSummaryDTO getRequestDocumentStatus(Long requestId) {
+        CustomerRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Request not found."));
+
+        Long serviceId = request.getService() != null ? request.getService().getId() : null;
+        List<RequiredDocument> activeDocs = serviceId != null
+                ? documentRepository.findByServiceIdAndActiveTrueOrderByDisplayOrderAscIdAsc(serviceId)
+                : List.of();
+        List<UploadedDocument> customerUploads = uploadedDocumentRepository
+                .findByRequest_IdAndResultDocument(requestId, false);
+
+        Set<Long> matchedUploadIds = new HashSet<>();
+        List<RequestDocumentStatusDTO> items = new ArrayList<>();
+        int uploadedDocsCount = 0;
+        int pendingMandatoryCount = 0;
+        int skippedOptionalCount = 0;
+
+        for (RequiredDocument reqDoc : activeDocs) {
+            String targetKey = normalizeDocName(reqDoc.getDocumentName());
+            List<UploadedDocument> matches = new ArrayList<>();
+            for (UploadedDocument upload : customerUploads) {
+                if (matchesRequiredDocument(upload, targetKey)) {
+                    matches.add(upload);
+                    if (upload.getId() != null) {
+                        matchedUploadIds.add(upload.getId());
+                    }
+                }
+            }
+
+            boolean isMandatory = !Boolean.FALSE.equals(reqDoc.getMandatory());
+            String status;
+            if (!matches.isEmpty()) {
+                status = "UPLOADED";
+                uploadedDocsCount++;
+            } else if (isMandatory) {
+                status = "PENDING";
+                pendingMandatoryCount++;
+            } else {
+                status = "OPTIONAL_SKIPPED";
+                skippedOptionalCount++;
+            }
+
+            RequestDocumentStatusDTO dto = new RequestDocumentStatusDTO();
+            dto.setRequiredDocumentId(reqDoc.getId());
+            dto.setDocumentName(reqDoc.getDocumentName());
+            dto.setMandatory(isMandatory);
+            dto.setActive(Boolean.TRUE.equals(reqDoc.getActive()));
+            dto.setDisplayOrder(reqDoc.getDisplayOrder());
+            dto.setStatus(status);
+            dto.setUploadedDocuments(matches);
+            items.add(dto);
+        }
+
+        List<UploadedDocument> historicalOrAdditional = new ArrayList<>();
+        for (UploadedDocument upload : customerUploads) {
+            if (upload.getId() == null || !matchedUploadIds.contains(upload.getId())) {
+                historicalOrAdditional.add(upload);
+            }
+        }
+
+        RequestDocumentStatusSummaryDTO summary = new RequestDocumentStatusSummaryDTO();
+        summary.setRequestId(requestId);
+        summary.setServiceId(serviceId);
+        summary.setTotalActiveDocuments(activeDocs.size());
+        summary.setUploadedCount(uploadedDocsCount);
+        summary.setPendingMandatoryCount(pendingMandatoryCount);
+        summary.setSkippedOptionalCount(skippedOptionalCount);
+        summary.setDocuments(items);
+        summary.setHistoricalOrAdditionalDocuments(historicalOrAdditional);
+        return summary;
+    }
+
+    private boolean matchesRequiredDocument(UploadedDocument upload, String targetKey) {
+        if (targetKey.isEmpty() || upload == null) {
+            return false;
+        }
+        String upType = normalizeDocName(upload.getDocumentType());
+        String upName = normalizeDocName(upload.getDocumentName());
+        if (targetKey.equals(upType) || targetKey.equals(upName)) {
+            return true;
+        }
+        // Match multi-file numbered labels like "<documentName> 1", "<documentName> 2"
+        if (upName.startsWith(targetKey + " ")) {
+            String suffix = upName.substring(targetKey.length() + 1).trim();
+            return suffix.chars().allMatch(Character::isDigit) && !suffix.isEmpty();
+        }
+        return false;
+    }
+
+    private String normalizeDocName(String name) {
+        return name == null ? "" : name.trim().toLowerCase();
     }
 
     private RequiredDocument getOwnedDocument(Long serviceId, Long documentId) {
