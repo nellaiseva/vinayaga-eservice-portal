@@ -2,11 +2,15 @@ package com.eservice1.admin.controller;
 
 import com.eservice1.service.entity.PortalService;
 import com.eservice1.service.service.PortalServiceService;
+import com.eservice1.servicecategory.service.ServiceCategoryService;
 import org.springframework.web.bind.annotation.*;
 import com.eservice1.service.dto.CreateServiceRequest;
 import jakarta.validation.Valid;
 import com.eservice1.common.dto.PageResponseDTO;
 import org.springframework.security.access.prepost.PreAuthorize;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/admin/services")
@@ -14,9 +18,13 @@ import org.springframework.security.access.prepost.PreAuthorize;
 public class AdminServiceController {
 
     private final PortalServiceService service;
+    private final ServiceCategoryService categoryService;
 
-    public AdminServiceController(PortalServiceService service) {
+    public AdminServiceController(
+            PortalServiceService service,
+            ServiceCategoryService categoryService) {
         this.service = service;
+        this.categoryService = categoryService;
     }
     @PostMapping
     public PortalService createService(
@@ -89,6 +97,24 @@ public class AdminServiceController {
 
         return service.getById(id);
 
+    }
+
+    @GetMapping("/{id}/category")
+    public Map<String, Object> getServiceCategory(@PathVariable Long id) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("categoryId", categoryService.getCategoryIdForService(id));
+        return result;
+    }
+
+    @PutMapping("/{id}/category")
+    public Map<String, Object> updateServiceCategory(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Long> payload) {
+        Long categoryId = payload != null ? payload.get("categoryId") : null;
+        Long assigned = categoryService.assignServiceCategory(id, categoryId);
+        Map<String, Object> result = new HashMap<>();
+        result.put("categoryId", assigned);
+        return result;
     }
 }
 

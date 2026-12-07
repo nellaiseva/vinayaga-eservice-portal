@@ -89,6 +89,23 @@ public class RealFileUploadService {
                     "Unsupported file type."
             );
         }
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || originalFilename.isBlank()
+                || originalFilename.contains("..")
+                || originalFilename.contains("/")
+                || originalFilename.contains("\\")) {
+            throw new InvalidOperationException(
+                    "Invalid file name."
+            );
+        }
+        int dotIndex = originalFilename.lastIndexOf('.');
+        String ext = dotIndex >= 0 ? originalFilename.substring(dotIndex + 1).toLowerCase() : "";
+        Set<String> allowedExtensions = Set.of("pdf", "jpg", "jpeg", "png", "heic", "heif");
+        if (!allowedExtensions.contains(ext)) {
+            throw new InvalidOperationException(
+                    "Unsupported file type."
+            );
+        }
         if (documentName == null || documentName.isBlank()) {
             throw new InvalidOperationException(
                     "Document name cannot be empty."

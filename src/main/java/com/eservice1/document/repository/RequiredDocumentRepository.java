@@ -11,9 +11,25 @@ public interface RequiredDocumentRepository
         extends JpaRepository<RequiredDocument, Long> {
 
     List<RequiredDocument> findByServiceId(Long serviceId);
+
+    List<RequiredDocument> findByServiceIdOrderByDisplayOrderAscIdAsc(Long serviceId);
+
+    List<RequiredDocument> findByServiceIdAndActiveTrueOrderByDisplayOrderAscIdAsc(Long serviceId);
+
     boolean existsByService_IdAndDocumentName(
             Long serviceId,
             String documentName
+    );
+
+    boolean existsByService_IdAndDocumentNameIgnoreCase(
+            Long serviceId,
+            String documentName
+    );
+
+    boolean existsByService_IdAndDocumentNameIgnoreCaseAndIdNot(
+            Long serviceId,
+            String documentName,
+            Long id
     );
     @Transactional
     @Modifying

@@ -13,7 +13,12 @@ public class RequiredDocument {
 
     private String documentName;
 
-    private Boolean mandatory;
+    private Boolean mandatory = true;
+
+    private Boolean active = true;
+
+    @Column(name = "display_order")
+    private Integer displayOrder = 0;
 
     @ManyToOne
     @JoinColumn(name = "service_id")
@@ -40,6 +45,22 @@ public class RequiredDocument {
 
     public void setMandatory(Boolean mandatory) {
         this.mandatory = mandatory;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
+    public Integer getDisplayOrder() {
+        return displayOrder;
+    }
+
+    public void setDisplayOrder(Integer displayOrder) {
+        this.displayOrder = displayOrder;
     }
 
     public PortalService getService() {

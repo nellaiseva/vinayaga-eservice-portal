@@ -1028,3 +1028,53 @@ DYNAMIC MULTIPLE DOCUMENT UPLOAD STYLES
     cursor:not-allowed;
     filter:grayscale(.3);
 }
+
+.document-helper-note{
+    margin:4px 0 0;
+    font-size:12px;
+    color:#64748b;
+    font-weight:400;
+}
+
+.document-badges-group{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    align-items:center;
+    justify-content:flex-end;
+}
+
+.document-type-badge.badge-mandatory{
+    background:#e0e7ff;
+    color:#3730a3;
+}
+
+.document-type-badge.badge-optional{
+    background:#f1f5f9;
+    color:#475569;
+}
+
+.document-status-badge{
+    font-size:11px;
+    font-weight:700;
+    text-transform:uppercase;
+    letter-spacing:.04em;
+    padding:4px 10px;
+    border-radius:20px;
+}
+
+.document-status-badge.status-uploaded{
+    background:#dcfce7;
+    color:#15803d;
+}
+
+.document-status-badge.status-not-uploaded{
+    background:#fef3c7;
+    color:#92400e;
+}
+
+.document-instance-controls{
+    display:flex;
+    align-items:center;
+    gap:6px;
+}

@@ -52,7 +52,7 @@ public class ServiceController {
     public List<RequiredDocument> getDocuments(
             @PathVariable Long serviceId) {
 
-        return documentService.getDocuments(
+        return documentService.getActiveDocuments(
                 serviceId
         );
     }

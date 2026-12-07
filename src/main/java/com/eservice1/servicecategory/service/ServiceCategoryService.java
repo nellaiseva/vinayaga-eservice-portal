@@ -98,4 +98,44 @@ public class ServiceCategoryService {
 
     }
 
+    public Long getCategoryIdForService(Long serviceId) {
+        if (!serviceRepository.existsById(serviceId)) {
+            throw new ResourceNotFoundException("Service not found.");
+        }
+        return categoryRepository.findAll().stream()
+                .filter(cat -> cat.getServiceIds() != null && cat.getServiceIds().contains(serviceId))
+                .map(ServiceCategory::getId)
+                .findFirst()
+                .orElse(null);
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public Long assignServiceCategory(Long serviceId, Long categoryId) {
+        if (!serviceRepository.existsById(serviceId)) {
+            throw new ResourceNotFoundException("Service not found.");
+        }
+        if (categoryId != null && !categoryRepository.existsById(categoryId)) {
+            throw new ResourceNotFoundException("Service category not found.");
+        }
+
+        List<ServiceCategory> allCategories = categoryRepository.findAll();
+        for (ServiceCategory category : allCategories) {
+            List<Long> ids = category.getServiceIds();
+            if (ids == null) {
+                continue;
+            }
+            boolean contains = ids.contains(serviceId);
+            boolean isTarget = categoryId != null && categoryId.equals(category.getId());
+
+            if (isTarget && !contains) {
+                ids.add(serviceId);
+                categoryRepository.save(category);
+            } else if (!isTarget && contains) {
+                ids.removeIf(id -> serviceId.equals(id));
+                categoryRepository.save(category);
+            }
+        }
+        return categoryId;
+    }
+
 }

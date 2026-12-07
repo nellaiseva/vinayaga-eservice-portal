@@ -41,4 +41,18 @@ public interface UploadedDocumentRepository
 
     @Query("SELECT d FROM UploadedDocument d WHERE d.resultDocument = true AND d.request.status = com.eservice1.submission.entity.RequestStatus.COMPLETED AND d.request.completedAt IS NOT NULL AND d.request.completedAt <= :cutoff")
     List<UploadedDocument> findExpiredResultDocuments(@Param("cutoff") LocalDateTime cutoff);
+
+    @Query("""
+            SELECT COUNT(d) > 0 FROM UploadedDocument d
+            WHERE d.request.service.id = :serviceId
+            AND (d.resultDocument = false OR d.resultDocument IS NULL)
+            AND (
+                LOWER(COALESCE(d.documentType, '')) = LOWER(:docName)
+                OR LOWER(COALESCE(d.documentName, '')) = LOWER(:docName)
+            )
+            """)
+    boolean existsUploadedForServiceAndDocumentName(
+            @Param("serviceId") Long serviceId,
+            @Param("docName") String docName
+    );
 }

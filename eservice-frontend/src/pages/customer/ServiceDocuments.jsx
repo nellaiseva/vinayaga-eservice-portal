@@ -9,7 +9,7 @@ import { useState, useEffect } from "react";
 import axios from "axios";
 import { API_URL } from "../../config";
 
-const MAX_FILE_SIZE = 30 * 1024 * 1024; // 30 MB
+const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
 const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif"];
 const ALLOWED_MIME_TYPES = [
     "application/pdf",
@@ -46,12 +46,12 @@ function ServiceDocuments() {
     const validateFile = (file) => {
         if (!file) return "Please select a file.";
         if (file.size > MAX_FILE_SIZE) {
-            return "File size exceeds maximum allowed limit of 30 MB.";
+            return "File size exceeds maximum allowed limit of 20 MB.";
         }
         const lowerName = file.name ? file.name.toLowerCase() : "";
         const matchesExt = ALLOWED_EXTENSIONS.some(ext => lowerName.endsWith(ext));
         const matchesType = file.type ? ALLOWED_MIME_TYPES.includes(file.type.toLowerCase()) : true;
-        if (!matchesExt && !matchesType) {
+        if (!matchesExt || !matchesType) {
             return "Unsupported file type. Please upload PDF, JPG, PNG, or HEIC.";
         }
         return null;
@@ -105,6 +105,32 @@ function ServiceDocuments() {
         });
     };
 
+    const clearDocumentFile = (docName, entryId) => {
+        setDocumentGroups(prev => {
+            const current = prev[docName] ? [...prev[docName]] : [];
+            const updated = current.map(entry => {
+                if (entry.id !== entryId) return entry;
+                if (entry.previewUrl) {
+                    try {
+                        URL.revokeObjectURL(entry.previewUrl);
+                    } catch {
+                        // Ignore object URL cleanup errors
+                    }
+                }
+                return {
+                    ...entry,
+                    file: null,
+                    previewUrl: null,
+                    error: null
+                };
+            });
+            return {
+                ...prev,
+                [docName]: updated
+            };
+        });
+    };
+
     const handleFileChange = (docName, entryId, file) => {
         if (!file) return;
 
@@ -153,42 +179,6 @@ function ServiceDocuments() {
     const submitRequest = async () => {
         if (isSubmitting) return;
         setSubmissionError("");
-
-        // Validation: Every required document type must have at least one uploaded file
-        let hasErrors = false;
-        const updatedGroups = { ...documentGroups };
-
-        for (const doc of requiredDocuments) {
-            const entries = getEntries(doc.documentName);
-            const uploadedCount = entries.filter(entry => entry.file != null).length;
-
-            if (uploadedCount === 0) {
-                hasErrors = true;
-                entries[0] = {
-                    ...entries[0],
-                    error: `Please upload at least one ${doc.documentName}.`
-                };
-            }
-
-            // Check if any additional field was created but left empty
-            entries.forEach((entry, idx) => {
-                if (idx > 0 && !entry.file) {
-                    hasErrors = true;
-                    entries[idx] = {
-                        ...entry,
-                        error: "Please select a file or remove this extra field."
-                    };
-                }
-            });
-
-            updatedGroups[doc.documentName] = [...entries];
-        }
-
-        if (hasErrors) {
-            setDocumentGroups(updatedGroups);
-            setSubmissionError("Please resolve the required document errors before submitting.");
-            return;
-        }
 
         setIsSubmitting(true);
 
@@ -356,7 +346,7 @@ function ServiceDocuments() {
                                     </h2>
 
                                     <p className="application-subtitle">
-                                        Complete the form below and upload the required documents to submit your application.
+                                        Complete the form below and upload any available documents. Missing documents can be uploaded later.
                                     </p>
 
                                 </div>
@@ -483,6 +473,8 @@ function ServiceDocuments() {
 
                                 {requiredDocuments.map(document => {
                                     const entries = getEntries(document.documentName);
+                                    const isMandatory = document.mandatory !== false;
+                                    const hasUploaded = entries.some(entry => entry.file != null);
 
                                     return (
                                         <div
@@ -490,12 +482,24 @@ function ServiceDocuments() {
                                             className="document-upload-card"
                                         >
                                             <div className="document-type-header">
-                                                <label className="application-label">
-                                                    {document.documentName}
-                                                </label>
-                                                <span className="document-type-badge">
-                                                    Required
-                                                </span>
+                                                <div>
+                                                    <label className="application-label">
+                                                        {document.documentName}
+                                                    </label>
+                                                    <p className="document-helper-note">
+                                                        {isMandatory
+                                                            ? "Required for processing (you can skip now and upload later)"
+                                                            : "Optional (upload if available)"}
+                                                    </p>
+                                                </div>
+                                                <div className="document-badges-group">
+                                                    <span className={`document-type-badge ${isMandatory ? "badge-mandatory" : "badge-optional"}`}>
+                                                        {isMandatory ? "Mandatory" : "Optional"}
+                                                    </span>
+                                                    <span className={`document-status-badge ${hasUploaded ? "status-uploaded" : "status-not-uploaded"}`}>
+                                                        {hasUploaded ? "Uploaded" : "Not uploaded"}
+                                                    </span>
+                                                </div>
                                             </div>
 
                                             <div className="document-instances-list">
@@ -514,16 +518,29 @@ function ServiceDocuments() {
                                                                     📄 {fieldLabel}
                                                                 </span>
 
-                                                                {entries.length > 1 && index > 0 && (
-                                                                    <button
-                                                                        type="button"
-                                                                        className="remove-btn"
-                                                                        onClick={() => removeDocumentField(document.documentName, entry.id)}
-                                                                        title="Remove this document field"
-                                                                    >
-                                                                        ✕ Remove
-                                                                    </button>
-                                                                )}
+                                                                <div className="document-instance-controls">
+                                                                    {(entry.file || entry.error) && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="remove-btn"
+                                                                            onClick={() => clearDocumentFile(document.documentName, entry.id)}
+                                                                            title="Remove selected file"
+                                                                        >
+                                                                            ✕ Clear
+                                                                        </button>
+                                                                    )}
+
+                                                                    {entries.length > 1 && index > 0 && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="remove-btn"
+                                                                            onClick={() => removeDocumentField(document.documentName, entry.id)}
+                                                                            title="Remove this document field"
+                                                                        >
+                                                                            ✕ Remove
+                                                                        </button>
+                                                                    )}
+                                                                </div>
                                                             </div>
 
                                                             <div className="upload-actions">
@@ -533,7 +550,7 @@ function ServiceDocuments() {
                                                                     className="upload-btn"
                                                                     htmlFor={`file-input-${entry.id}`}
                                                                 >
-                                                                    📁 Upload
+                                                                    {entry.file ? "📁 Replace" : "📁 Upload"}
                                                                     <input
                                                                         id={`file-input-${entry.id}`}
                                                                         type="file"

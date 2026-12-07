@@ -17,6 +17,10 @@ function RequestDetails() {
 
     const [documents, setDocuments] =
         useState([]);
+    const [requiredDocuments, setRequiredDocuments] = useState([]);
+    const [uploadingDocKey, setUploadingDocKey] = useState(null);
+    const [uploadActionError, setUploadActionError] = useState("");
+    const [uploadActionSuccess, setUploadActionSuccess] = useState("");
     const [documentToDelete, setDocumentToDelete] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState("");
@@ -31,6 +35,48 @@ function RequestDetails() {
     const [formResponses,
         setFormResponses] =
         useState([]);
+
+    const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+    const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".heif"];
+    const ALLOWED_MIME_TYPES = [
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/jpg",
+        "image/heic",
+        "image/heif"
+    ];
+
+    const validateUploadFile = (file) => {
+        if (!file) return "Please select a file.";
+        if (file.size > MAX_FILE_SIZE) {
+            return "File size exceeds maximum allowed limit of 20 MB.";
+        }
+        const lowerName = file.name ? file.name.toLowerCase() : "";
+        const matchesExt = ALLOWED_EXTENSIONS.some(ext => lowerName.endsWith(ext));
+        const matchesType = file.type ? ALLOWED_MIME_TYPES.includes(file.type.toLowerCase()) : true;
+        if (!matchesExt || !matchesType) {
+            return "Unsupported file type. Please upload PDF, JPG, PNG, or HEIC.";
+        }
+        return null;
+    };
+
+    const reloadCustomerDocuments = async () => {
+        const token = localStorage.getItem("token");
+        const [customerRes, resultRes] = await Promise.all([
+            axios.get(`${API_URL}/documents/request/${id}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            }),
+            axios.get(`${API_URL}/documents/request/${id}/results`, {
+                headers: { Authorization: `Bearer ${token}` }
+            })
+        ]);
+        setDocuments([
+            ...(customerRes.data || []),
+            ...(resultRes.data || [])
+        ]);
+    };
+
     useEffect(() => {
 
         const token =
@@ -98,6 +144,17 @@ function RequestDetails() {
                     ...customerRes.data,
                     ...resultRes.data
                 ]);
+
+                if (requestRes.data?.service?.id) {
+                    try {
+                        const reqDocsRes = await axios.get(
+                            `${API_URL}/services/${requestRes.data.service.id}/documents`
+                        );
+                        setRequiredDocuments(reqDocsRes.data || []);
+                    } catch {
+                        setRequiredDocuments([]);
+                    }
+                }
 
             } catch (error) {
 
@@ -178,7 +235,146 @@ function RequestDetails() {
 
     const loggedInPhone = localStorage.getItem("customerPhone") || localStorage.getItem("phoneNumber");
     const userRole = localStorage.getItem("role");
+    const isOwningCustomer = Boolean(userRole === "CUSTOMER" && loggedInPhone && request && loggedInPhone === request.phoneNumber);
     const canDeleteCustomerDocs = (userRole === "OWNER") || (Boolean(loggedInPhone && request && loggedInPhone === request.phoneNumber));
+    const canCustomerUploadLater = isOwningCustomer && request?.status !== "COMPLETED";
+
+    const isUploadedLater = (doc) => {
+        if (!doc?.uploadedAt || !request?.createdAt) return false;
+        const uploadedTime = new Date(doc.uploadedAt).getTime();
+        const createdTime = new Date(request.createdAt).getTime();
+        return uploadedTime - createdTime > 2 * 60 * 1000;
+    };
+
+    const normalizeDocKey = (val) => (val || "").trim().toLowerCase();
+
+    const matchedUploadIds = new Set();
+    const documentChecklist = (requiredDocuments || []).map(reqDoc => {
+        const targetKey = normalizeDocKey(reqDoc.documentName);
+        const matches = customerDocuments.filter(upDoc => {
+            const upType = normalizeDocKey(upDoc.documentType || upDoc.documentName);
+            const upName = normalizeDocKey(upDoc.documentName);
+            const isMatch = upType === targetKey || upName === targetKey || upName.startsWith(`${targetKey} `);
+            if (isMatch) {
+                matchedUploadIds.add(upDoc.id);
+            }
+            return isMatch;
+        });
+
+        const isMandatory = reqDoc.mandatory !== false;
+        let status = "OPTIONAL_SKIPPED";
+        if (matches.length > 0) {
+            status = "UPLOADED";
+        } else if (isMandatory) {
+            status = "MISSING_PENDING";
+        }
+
+        return {
+            reqDoc,
+            isMandatory,
+            uploads: matches,
+            status
+        };
+    });
+
+    const extraOrHistoricalDocuments = customerDocuments.filter(
+        doc => !matchedUploadIds.has(doc.id)
+    );
+
+    const pendingMandatoryCount = documentChecklist.filter(
+        item => item.status === "MISSING_PENDING"
+    ).length;
+
+    const handleLateUpload = async (reqDocName, file, existingCount) => {
+        if (!file) return;
+        setUploadActionError("");
+        setUploadActionSuccess("");
+
+        const validationErr = validateUploadFile(file);
+        if (validationErr) {
+            setUploadActionError(validationErr);
+            return;
+        }
+
+        try {
+            setUploadingDocKey(`late-${reqDocName}`);
+            const token = localStorage.getItem("token");
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("requestId", id);
+            formData.append(
+                "documentName",
+                existingCount > 0 ? `${reqDocName} ${existingCount + 1}` : reqDocName
+            );
+            formData.append("documentType", reqDocName);
+
+            await axios.post(`${API_URL}/documents/upload`, formData, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "multipart/form-data"
+                }
+            });
+
+            await reloadCustomerDocuments();
+            setUploadActionSuccess(`Uploaded "${reqDocName}" successfully.`);
+        } catch (err) {
+            console.error("Failed to upload document:", err);
+            setUploadActionError(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                "Failed to upload document."
+            );
+        } finally {
+            setUploadingDocKey(null);
+        }
+    };
+
+    const handleReplaceDocument = async (oldDoc, file) => {
+        if (!file || !oldDoc) return;
+        setUploadActionError("");
+        setUploadActionSuccess("");
+
+        const validationErr = validateUploadFile(file);
+        if (validationErr) {
+            setUploadActionError(validationErr);
+            return;
+        }
+
+        try {
+            setUploadingDocKey(`replace-${oldDoc.id}`);
+            const token = localStorage.getItem("token");
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("requestId", id);
+            formData.append("documentName", oldDoc.documentName || oldDoc.documentType || "Document");
+            formData.append("documentType", oldDoc.documentType || oldDoc.documentName || "Document");
+
+            await axios.post(`${API_URL}/documents/upload`, formData, {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    "Content-Type": "multipart/form-data"
+                }
+            });
+
+            await axios.delete(`${API_URL}/documents/${oldDoc.id}`, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            });
+
+            await reloadCustomerDocuments();
+            setUploadActionSuccess(`Replaced "${oldDoc.documentName}" successfully.`);
+        } catch (err) {
+            console.error("Failed to replace document:", err);
+            setUploadActionError(
+                err.response?.data?.message ||
+                (typeof err.response?.data === "string" ? err.response.data : null) ||
+                "Failed to replace document."
+            );
+        } finally {
+            setUploadingDocKey(null);
+        }
+    };
 
     const handleDeleteClick = (doc) => {
         setDeleteError("");
@@ -358,89 +554,315 @@ function RequestDetails() {
 
                             <div className="glass-card">
 
-                                <h3 className="section-title">
-                                    Uploaded Documents
-                                </h3>
+                                <div className="documents-section-header">
+                                    <h3 className="section-title">
+                                        Documents &amp; Requirements
+                                    </h3>
+                                    {documentChecklist.length > 0 && (
+                                        <div className="documents-summary-pills">
+                                            <span className="summary-pill pill-uploaded">
+                                                Uploaded: {customerDocuments.length}
+                                            </span>
+                                            {pendingMandatoryCount > 0 ? (
+                                                <span className="summary-pill pill-pending">
+                                                    Missing Mandatory: {pendingMandatoryCount}
+                                                </span>
+                                            ) : (
+                                                <span className="summary-pill pill-complete">
+                                                    All Mandatory Uploaded
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
 
-                                {customerDocuments.length === 0 ? (
-                                    <p className="no-documents-message">No uploaded documents available.</p>
-                                ) : (
-                                    <div className="documents-grid">
+                                {uploadActionError && (
+                                    <div className="doc-action-banner banner-error">
+                                        ⚠️ {uploadActionError}
+                                    </div>
+                                )}
 
-                                        {customerDocuments.map(doc => (
+                                {uploadActionSuccess && (
+                                    <div className="doc-action-banner banner-success">
+                                        ✅ {uploadActionSuccess}
+                                    </div>
+                                )}
 
+                                {documentChecklist.length > 0 && (
+                                    <div className="checklist-list">
+                                        {documentChecklist.map(({ reqDoc, isMandatory, uploads, status }) => (
                                             <div
-                                                key={doc.id}
-                                                className="document-card"
+                                                key={reqDoc.id}
+                                                className={`checklist-item checklist-${status.toLowerCase()}`}
                                             >
-                                                <div
-                                                    className="document-info clickable"
-                                                    onClick={() =>
-                                                        downloadDocument(
-                                                            doc.id,
-                                                            doc.fileName
-                                                        )
-                                                    }
-                                                    title={`Download ${doc.documentName}`}
-                                                    role="button"
-                                                    tabIndex={0}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === "Enter" || e.key === " ") {
-                                                            downloadDocument(doc.id, doc.fileName);
-                                                        }
-                                                    }}
-                                                >
-                                                    <span className="document-icon">
-                                                        📄
-                                                    </span>
-
-                                                    <div className="document-text-group">
-                                                        <span className="document-name" title={doc.documentName}>
-                                                            {doc.documentName}
+                                                <div className="checklist-item-top">
+                                                    <div className="checklist-title-group">
+                                                        <span className="checklist-doc-name">
+                                                            {reqDoc.documentName}
                                                         </span>
-                                                        {doc.fileName && doc.fileName !== doc.documentName && (
-                                                            <span className="document-filename" title={doc.fileName}>
-                                                                {doc.fileName}
+                                                        <span className={`req-kind-badge ${isMandatory ? "kind-mandatory" : "kind-optional"}`}>
+                                                            {isMandatory ? "Mandatory" : "Optional"}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="checklist-status-group">
+                                                        {status === "UPLOADED" && (
+                                                            <span className="doc-state-badge state-uploaded">
+                                                                Uploaded ({uploads.length})
                                                             </span>
+                                                        )}
+                                                        {status === "MISSING_PENDING" && (
+                                                            <span className="doc-state-badge state-missing">
+                                                                Missing / Pending
+                                                            </span>
+                                                        )}
+                                                        {status === "OPTIONAL_SKIPPED" && (
+                                                            <span className="doc-state-badge state-optional-skipped">
+                                                                Optional — Not uploaded
+                                                            </span>
+                                                        )}
+
+                                                        {canCustomerUploadLater && (
+                                                            <label className="late-upload-btn">
+                                                                {uploadingDocKey === `late-${reqDoc.documentName}`
+                                                                    ? "Uploading..."
+                                                                    : uploads.length > 0
+                                                                        ? "+ Add File"
+                                                                        : "Upload"}
+                                                                <input
+                                                                    type="file"
+                                                                    accept=".pdf,.jpg,.jpeg,.png,.heic,.heif"
+                                                                    hidden
+                                                                    disabled={uploadingDocKey !== null}
+                                                                    onChange={(e) => {
+                                                                        const file = e.target.files?.[0];
+                                                                        if (file) {
+                                                                            handleLateUpload(reqDoc.documentName, file, uploads.length);
+                                                                        }
+                                                                        e.target.value = "";
+                                                                    }}
+                                                                />
+                                                            </label>
                                                         )}
                                                     </div>
                                                 </div>
 
-                                                <div className="document-actions">
-                                                    <button
-                                                        type="button"
+                                                {uploads.length > 0 && (
+                                                    <div className="checklist-uploads-grid">
+                                                        {uploads.map(doc => (
+                                                            <div key={doc.id} className="document-card">
+                                                                <div
+                                                                    className="document-info clickable"
+                                                                    onClick={() => downloadDocument(doc.id, doc.fileName)}
+                                                                    title={`Download ${doc.documentName}`}
+                                                                    role="button"
+                                                                    tabIndex={0}
+                                                                    onKeyDown={(e) => {
+                                                                        if (e.key === "Enter" || e.key === " ") {
+                                                                            downloadDocument(doc.id, doc.fileName);
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    <span className="document-icon">📄</span>
+                                                                    <div className="document-text-group">
+                                                                        <span className="document-name" title={doc.documentName}>
+                                                                            {doc.documentName}
+                                                                        </span>
+                                                                        {doc.fileName && doc.fileName !== doc.documentName && (
+                                                                            <span className="document-filename" title={doc.fileName}>
+                                                                                {doc.fileName}
+                                                                            </span>
+                                                                        )}
+                                                                        <div className="document-meta-tags">
+                                                                            {doc.uploadedAt && (
+                                                                                <span className="doc-timestamp">
+                                                                                    {new Date(doc.uploadedAt).toLocaleString("en-IN", {
+                                                                                        day: "2-digit",
+                                                                                        month: "short",
+                                                                                        hour: "numeric",
+                                                                                        minute: "2-digit",
+                                                                                        hour12: true
+                                                                                    })}
+                                                                                </span>
+                                                                            )}
+                                                                            {isUploadedLater(doc) && (
+                                                                                <span className="uploaded-later-tag">
+                                                                                    Uploaded later
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div className="document-actions">
+                                                                    {canCustomerUploadLater && (
+                                                                        <label
+                                                                            className="replace-doc-btn"
+                                                                            title="Replace document"
+                                                                        >
+                                                                            {uploadingDocKey === `replace-${doc.id}` ? "..." : "↻"}
+                                                                            <input
+                                                                                type="file"
+                                                                                accept=".pdf,.jpg,.jpeg,.png,.heic,.heif"
+                                                                                hidden
+                                                                                disabled={uploadingDocKey !== null}
+                                                                                onChange={(e) => {
+                                                                                    const file = e.target.files?.[0];
+                                                                                    if (file) {
+                                                                                        handleReplaceDocument(doc, file);
+                                                                                    }
+                                                                                    e.target.value = "";
+                                                                                }}
+                                                                            />
+                                                                        </label>
+                                                                    )}
+
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => downloadDocument(doc.id, doc.fileName)}
+                                                                        className="download-icon"
+                                                                        title="Download document"
+                                                                        aria-label={`Download ${doc.documentName}`}
+                                                                    >
+                                                                        ⬇
+                                                                    </button>
+
+                                                                    {canDeleteCustomerDocs && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                handleDeleteClick(doc);
+                                                                            }}
+                                                                            className="delete-doc-btn"
+                                                                            title="Delete document"
+                                                                            aria-label={`Delete ${doc.documentName}`}
+                                                                        >
+                                                                            🗑️
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {extraOrHistoricalDocuments.length > 0 && (
+                                    <>
+                                        {documentChecklist.length > 0 && (
+                                            <h4 className="subsection-title">
+                                                Additional / Historical Uploaded Documents
+                                            </h4>
+                                        )}
+                                        <div className="documents-grid">
+                                            {extraOrHistoricalDocuments.map(doc => (
+                                                <div
+                                                    key={doc.id}
+                                                    className="document-card"
+                                                >
+                                                    <div
+                                                        className="document-info clickable"
                                                         onClick={() =>
                                                             downloadDocument(
                                                                 doc.id,
                                                                 doc.fileName
                                                             )
                                                         }
-                                                        className="download-icon"
-                                                        title="Download document"
-                                                        aria-label={`Download ${doc.documentName}`}
+                                                        title={`Download ${doc.documentName}`}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === "Enter" || e.key === " ") {
+                                                                downloadDocument(doc.id, doc.fileName);
+                                                            }
+                                                        }}
                                                     >
-                                                        ⬇
-                                                    </button>
+                                                        <span className="document-icon">
+                                                            📄
+                                                        </span>
 
-                                                    {canDeleteCustomerDocs && (
+                                                        <div className="document-text-group">
+                                                            <span className="document-name" title={doc.documentName}>
+                                                                {doc.documentName}
+                                                            </span>
+                                                            {doc.fileName && doc.fileName !== doc.documentName && (
+                                                                <span className="document-filename" title={doc.fileName}>
+                                                                    {doc.fileName}
+                                                                </span>
+                                                            )}
+                                                            {isUploadedLater(doc) && (
+                                                                <span className="uploaded-later-tag">
+                                                                    Uploaded later
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="document-actions">
+                                                        {canCustomerUploadLater && (
+                                                            <label
+                                                                className="replace-doc-btn"
+                                                                title="Replace document"
+                                                            >
+                                                                {uploadingDocKey === `replace-${doc.id}` ? "..." : "↻"}
+                                                                <input
+                                                                    type="file"
+                                                                    accept=".pdf,.jpg,.jpeg,.png,.heic,.heif"
+                                                                    hidden
+                                                                    disabled={uploadingDocKey !== null}
+                                                                    onChange={(e) => {
+                                                                        const file = e.target.files?.[0];
+                                                                        if (file) {
+                                                                            handleReplaceDocument(doc, file);
+                                                                        }
+                                                                        e.target.value = "";
+                                                                    }}
+                                                                />
+                                                            </label>
+                                                        )}
+
                                                         <button
                                                             type="button"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleDeleteClick(doc);
-                                                            }}
-                                                            className="delete-doc-btn"
-                                                            title="Delete document"
-                                                            aria-label={`Delete ${doc.documentName}`}
+                                                            onClick={() =>
+                                                                downloadDocument(
+                                                                    doc.id,
+                                                                    doc.fileName
+                                                                )
+                                                            }
+                                                            className="download-icon"
+                                                            title="Download document"
+                                                            aria-label={`Download ${doc.documentName}`}
                                                         >
-                                                            🗑️
+                                                            ⬇
                                                         </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        ))}
 
-                                    </div>
+                                                        {canDeleteCustomerDocs && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleDeleteClick(doc);
+                                                                }}
+                                                                className="delete-doc-btn"
+                                                                title="Delete document"
+                                                                aria-label={`Delete ${doc.documentName}`}
+                                                            >
+                                                                🗑️
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </>
+                                )}
+
+                                {documentChecklist.length === 0 && customerDocuments.length === 0 && (
+                                    <p className="no-documents-message">No uploaded documents available.</p>
                                 )}
 
                             </div>

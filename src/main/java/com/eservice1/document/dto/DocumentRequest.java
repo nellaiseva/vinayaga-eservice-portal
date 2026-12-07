@@ -1,6 +1,5 @@
 package com.eservice1.document.dto;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 public class DocumentRequest {
 
@@ -11,8 +10,11 @@ public class DocumentRequest {
     )
     private String documentName;
 
-    @NotNull(message = "Mandatory status is required.")
-    private Boolean mandatory;
+    private Boolean mandatory = true;
+
+    private Boolean active = true;
+
+    private Integer displayOrder;
 
     public String getDocumentName() {
         return documentName;
@@ -28,5 +30,21 @@ public class DocumentRequest {
 
     public void setMandatory(Boolean mandatory) {
         this.mandatory = mandatory;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
+    public Integer getDisplayOrder() {
+        return displayOrder;
+    }
+
+    public void setDisplayOrder(Integer displayOrder) {
+        this.displayOrder = displayOrder;
     }
 }

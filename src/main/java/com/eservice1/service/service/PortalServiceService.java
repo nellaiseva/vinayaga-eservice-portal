@@ -58,28 +58,22 @@ public class PortalServiceService {
         PortalService savedService =
                 repository.save(service);
 
-        for (String documentName
-                : request.getDocuments()) {
+        if (request.getDocuments() != null) {
+            int order = 0;
+            for (String documentName : request.getDocuments()) {
+                if (documentName == null || documentName.isBlank()) {
+                    continue;
+                }
 
-            if (documentName == null
-                    || documentName.isBlank()) {
-                continue;
+                RequiredDocument document = new RequiredDocument();
+                document.setDocumentName(documentName.trim());
+                document.setMandatory(true);
+                document.setActive(true);
+                document.setDisplayOrder(order++);
+                document.setService(savedService);
+
+                documentRepository.save(document);
             }
-
-            RequiredDocument document =
-                    new RequiredDocument();
-
-            document.setDocumentName(
-                    documentName
-            );
-
-            document.setService(
-                    savedService
-            );
-
-            documentRepository.save(
-                    document
-            );
         }
 
         return savedService;

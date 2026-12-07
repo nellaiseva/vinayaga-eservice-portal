@@ -1070,3 +1070,218 @@
     text-overflow: ellipsis;
     margin-top: 2px;
 }
+
+.documents-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.documents-section-header .section-title {
+    margin-bottom: 0;
+}
+
+.documents-summary-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.summary-pill {
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.pill-uploaded {
+    background: #eef2ff;
+    color: #3730a3;
+}
+
+.pill-pending {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.pill-complete {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.doc-action-banner {
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    margin-bottom: 14px;
+}
+
+.banner-error {
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    color: #b91c1c;
+}
+
+.banner-success {
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    color: #15803d;
+}
+
+.checklist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.checklist-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 16px 18px;
+    background: rgba(255, 255, 255, 0.88);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.checklist-missing_pending {
+    border-color: #fcd34d;
+    background: #fffbeb;
+}
+
+.checklist-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.checklist-title-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.checklist-doc-name {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.req-kind-badge {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+}
+
+.kind-mandatory {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.kind-optional {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.checklist-status-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.doc-state-badge {
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.state-uploaded {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.state-missing {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.state-optional-skipped {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+.late-upload-btn {
+    padding: 6px 12px;
+    border-radius: 10px;
+    background: #4f46e5;
+    color: #ffffff;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.late-upload-btn:hover {
+    background: #4338ca;
+}
+
+.checklist-uploads-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+}
+
+.document-meta-tags {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 3px;
+}
+
+.doc-timestamp {
+    font-size: 0.72rem;
+    color: #64748b;
+}
+
+.uploaded-later-tag {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.replace-doc-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 1rem;
+    font-weight: 700;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    color: #4338ca;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+
+.replace-doc-btn:hover {
+    background: #e0e7ff;
+    transform: scale(1.06);
+}
