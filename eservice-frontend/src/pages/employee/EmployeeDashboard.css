@@ -317,7 +317,8 @@
     color:#92400e;
 }
 
-.employee-status-accepted{
+.employee-status-accepted,
+.employee-status-in-progress{
 
     background:#dbeafe;
 

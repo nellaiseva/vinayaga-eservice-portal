@@ -325,7 +325,22 @@ public class DocumentWorkflowIntegrationTest {
                         .with(SecurityMockMvcRequestPostProcessors.user(CUST2_PHONE).authorities(() -> "CUSTOMER")))
                 .andExpect(status().isForbidden());
 
+        // Unassigned active employee CAN view & download historical documents (global read access),
+        // while modification actions (upload/delete) remain forbidden.
         mockMvc.perform(get("/documents/request/" + zeroReqId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(EMP_UNASSIGNED_PHONE).authorities(() -> "EMPLOYEE")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2));
+
+        mockMvc.perform(get("/documents/download/" + uploadedLegacyDocId)
+                        .with(SecurityMockMvcRequestPostProcessors.user(EMP_UNASSIGNED_PHONE).authorities(() -> "EMPLOYEE")))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes("legacy-pdf-bytes".getBytes()));
+
+        mockMvc.perform(multipart("/documents/upload")
+                        .file(new MockMultipartFile("file", "unauth.pdf", "application/pdf", "x".getBytes()))
+                        .param("requestId", String.valueOf(zeroReqId))
+                        .param("documentName", "Aadhaar Card")
                         .with(SecurityMockMvcRequestPostProcessors.user(EMP_UNASSIGNED_PHONE).authorities(() -> "EMPLOYEE")))
                 .andExpect(status().isForbidden());
     }

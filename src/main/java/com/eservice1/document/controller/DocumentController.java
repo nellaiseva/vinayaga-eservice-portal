@@ -63,6 +63,11 @@ public class DocumentController {
                     requestId,
                     authentication
             );
+        } else {
+            requestAccessService.requireCustomerDocumentUploadAccess(
+                    requestId,
+                    authentication
+            );
         }
 
         String resolvedName = (documentName != null && !documentName.isBlank())

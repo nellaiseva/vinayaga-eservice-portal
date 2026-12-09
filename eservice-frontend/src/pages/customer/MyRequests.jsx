@@ -384,7 +384,17 @@ function MyRequests() {
 
                                                         <span className="status-badge pending-status">
 
-                                                        📝 Submitted
+                                                        📝 Pending
+
+                                                    </span>
+
+                                                    )}
+
+                                                    {request.status === "ASSIGNED" && (
+
+                                                        <span className="status-badge assigned-status">
+
+                                                        👤 Assigned
 
                                                     </span>
 
@@ -394,7 +404,7 @@ function MyRequests() {
 
                                                         <span className="status-badge progress-status">
 
-                                                        ✅ Accepted
+                                                        ⏳ In Progress
 
                                                     </span>
 

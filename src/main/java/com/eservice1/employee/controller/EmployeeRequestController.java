@@ -7,7 +7,9 @@ import com.eservice1.common.dto.PageResponseDTO;
 import com.eservice1.employee.repository.EmployeeRepository;
 import com.eservice1.submission.entity.RequestStatus;
 import com.eservice1.submission.repository.CustomerRequestRepository;
+import com.eservice1.submission.service.RequestAccessService;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -19,15 +21,18 @@ public class EmployeeRequestController {
     private final AdminRequestService adminRequestService;
     private final CustomerRequestRepository requestRepository;
     private final EmployeeRepository employeeRepository;
+    private final RequestAccessService requestAccessService;
 
     public EmployeeRequestController(
             AdminRequestService adminRequestService,
             CustomerRequestRepository requestRepository,
-            EmployeeRepository employeeRepository
+            EmployeeRepository employeeRepository,
+            RequestAccessService requestAccessService
     ) {
         this.adminRequestService = adminRequestService;
         this.requestRepository = requestRepository;
         this.employeeRepository = employeeRepository;
+        this.requestAccessService = requestAccessService;
     }
 
     @GetMapping
@@ -39,8 +44,11 @@ public class EmployeeRequestController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false)
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate date
+            LocalDate date,
+            Authentication authentication
     ) {
+        requestAccessService.requireActiveEmployeeOrOwnerAccess(authentication);
+
         return adminRequestService.getAllRequests(
                 page,
                 size,
@@ -51,8 +59,18 @@ public class EmployeeRequestController {
         );
     }
 
+    @GetMapping("/{requestId}")
+    public AdminRequestDTO getRequestDetails(
+            @PathVariable Long requestId,
+            Authentication authentication
+    ) {
+        requestAccessService.requireActiveEmployeeOrOwnerAccess(authentication);
+        return adminRequestService.getRequestDetails(requestId);
+    }
+
     @GetMapping("/stats")
-    public DashboardStatsDTO getStats() {
+    public DashboardStatsDTO getStats(Authentication authentication) {
+        requestAccessService.requireActiveEmployeeOrOwnerAccess(authentication);
 
         long totalRequests = requestRepository.count();
 

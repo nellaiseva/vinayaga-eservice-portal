@@ -49,6 +49,7 @@ public class TaskService {
         }
         Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
         if (employee == null
+                || Boolean.FALSE.equals(employee.getActive())
                 || task.getEmployee() == null
                 || !Objects.equals(task.getEmployee().getId(), employee.getId())) {
             throw new AccessDeniedException("You are not authorized to operate on this task.");
@@ -72,6 +73,15 @@ public class TaskService {
                 });
     }
 
+    private Task transitionToInProgress(Task task) {
+        task.setStatus(TaskStatus.IN_PROGRESS);
+        if (task.getRequest() != null) {
+            task.getRequest().setStatus(RequestStatus.IN_PROGRESS);
+            requestRepository.save(task.getRequest());
+        }
+        return taskRepository.save(task);
+    }
+
     @org.springframework.transaction.annotation.Transactional
     public Task selfAssign(
             Long requestId,
@@ -85,6 +95,26 @@ public class TaskService {
                                 phoneNumber
                         );
 
+        if (employee == null) {
+            throw new AccessDeniedException(
+                    "Employee account not found."
+            );
+        }
+
+        if (Boolean.FALSE.equals(employee.getActive())) {
+            throw new InvalidOperationException(
+                    "Inactive employee cannot self-assign a task."
+            );
+        }
+
+        if (task.getStatus() == TaskStatus.COMPLETED
+                || (task.getRequest() != null
+                && task.getRequest().getStatus() == RequestStatus.COMPLETED)) {
+            throw new InvalidOperationException(
+                    "Completed task cannot be self-assigned."
+            );
+        }
+
         if (task.getEmployee() != null) {
 
             throw new InvalidOperationException(
@@ -94,20 +124,7 @@ public class TaskService {
 
         task.setEmployee(employee);
 
-        task.setStatus(
-                TaskStatus.ACCEPTED
-        );
-
-        task.getRequest()
-                .setStatus(
-                        RequestStatus.IN_PROGRESS
-                );
-
-        requestRepository.save(
-                task.getRequest()
-        );
-
-        return taskRepository.save(task);
+        return transitionToInProgress(task);
     }
 
     public Task createTask(Task task) {
@@ -184,7 +201,9 @@ public class TaskService {
                 .anyMatch(a -> "OWNER".equals(a.getAuthority()));
         if (!isOwner) {
             Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
-            if (employee == null || !Objects.equals(employeeId, employee.getId())) {
+            if (employee == null
+                    || Boolean.FALSE.equals(employee.getActive())
+                    || !Objects.equals(employeeId, employee.getId())) {
                 throw new AccessDeniedException("You are not authorized to view tasks for this employee.");
             }
         }
@@ -272,7 +291,9 @@ public class TaskService {
                 .anyMatch(a -> "OWNER".equals(a.getAuthority()));
         if (!isOwner) {
             Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
-            if (employee == null || !Objects.equals(employeeId, employee.getId())) {
+            if (employee == null
+                    || Boolean.FALSE.equals(employee.getActive())
+                    || !Objects.equals(employeeId, employee.getId())) {
                 throw new AccessDeniedException("You are not authorized to view tasks for this employee.");
             }
         }
@@ -296,20 +317,18 @@ public class TaskService {
                     "Task is already completed and cannot be re-accepted.");
         }
 
-        task.setStatus(
-                TaskStatus.IN_PROGRESS
-        );
+        if (task.getEmployee() == null) {
+            throw new InvalidOperationException(
+                    "Task must be assigned to an employee before accepting.");
+        }
 
-        task.getRequest()
-                .setStatus(
-                        RequestStatus.IN_PROGRESS
-                );
+        if (task.getStatus() == TaskStatus.IN_PROGRESS
+                && task.getRequest() != null
+                && task.getRequest().getStatus() == RequestStatus.IN_PROGRESS) {
+            return task;
+        }
 
-        requestRepository.save(
-                task.getRequest()
-        );
-
-        return taskRepository.save(task);
+        return transitionToInProgress(task);
     }
 
 
@@ -342,6 +361,14 @@ public class TaskService {
 
         Task task = findTaskByRequestIdWithLock(requestId);
 
+        if (task.getStatus() == TaskStatus.COMPLETED
+                || (task.getRequest() != null
+                && task.getRequest().getStatus() == RequestStatus.COMPLETED)) {
+            throw new InvalidOperationException(
+                    "Completed task cannot be assigned or reassigned."
+            );
+        }
+
         Employee employee =
                 employeeRepository.findById(
                         employeeId
@@ -351,22 +378,15 @@ public class TaskService {
                         )
                 );
 
+        if (Boolean.FALSE.equals(employee.getActive())) {
+            throw new InvalidOperationException(
+                    "Inactive employee cannot be assigned to a task."
+            );
+        }
+
         task.setEmployee(employee);
 
-        task.setStatus(
-                TaskStatus.PENDING
-        );
-
-        task.getRequest()
-                .setStatus(
-                        RequestStatus.ASSIGNED
-                );
-
-        requestRepository.save(
-                task.getRequest()
-        );
-
-        return taskRepository.save(task);
+        return transitionToInProgress(task);
     }
     public Task completeTask(Long taskId) {
 
@@ -559,6 +579,19 @@ public class TaskService {
             throw e;
         }
     }
+    public EmployeeDashboardStatsDTO getDashboardStats(Authentication authentication) {
+        if (authentication == null) {
+            throw new AccessDeniedException("Authentication is required.");
+        }
+        boolean isOwner = authentication.getAuthorities().stream()
+                .anyMatch(a -> "OWNER".equals(a.getAuthority()));
+        Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
+        if (!isOwner && (employee == null || Boolean.FALSE.equals(employee.getActive()))) {
+            throw new AccessDeniedException("Inactive or unauthorized employee account.");
+        }
+        return getDashboardStats(authentication.getName());
+    }
+
     public EmployeeDashboardStatsDTO getDashboardStats(
             String phoneNumber
     ) {
@@ -568,28 +601,38 @@ public class TaskService {
                         phoneNumber
                 );
 
-        return new EmployeeDashboardStatsDTO(
+        if (employee == null) {
+            return new EmployeeDashboardStatsDTO(0L, 0L, 0L, 0L);
+        }
 
+        long employeeId = employee.getId();
+
+        long pendingTasks =
                 taskRepository.countByEmployeeIdAndStatus(
-                        employee.getId(),
+                        employeeId,
                         TaskStatus.PENDING
-                ),
+                );
 
+        long inProgressTasks =
                 taskRepository.countByEmployeeIdAndStatus(
-                        employee.getId(),
-                        TaskStatus.ACCEPTED
-                ),
-
-                taskRepository.countByEmployeeIdAndStatus(
-                        employee.getId(),
+                        employeeId,
                         TaskStatus.IN_PROGRESS
-                ),
+                ) + taskRepository.countByEmployeeIdAndStatus(
+                        employeeId,
+                        TaskStatus.ACCEPTED
+                );
 
+        long completedTasks =
                 taskRepository.countByEmployeeIdAndStatus(
-                        employee.getId(),
+                        employeeId,
                         TaskStatus.COMPLETED
-                )
+                );
 
+        return new EmployeeDashboardStatsDTO(
+                pendingTasks,
+                0L,
+                inProgressTasks,
+                completedTasks
         );
 
     }

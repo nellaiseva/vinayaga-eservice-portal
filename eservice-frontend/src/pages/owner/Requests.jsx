@@ -18,9 +18,6 @@ function Requests() {
         setFormResponses] =
         useState({});
     const [selectedEmployees, setSelectedEmployees] = useState({});
-    const [acceptedRequests,
-        setAcceptedRequests] =
-        useState([]);
     const role = localStorage.getItem("role");
     const [searchName,
         setSearchName] =
@@ -175,6 +172,23 @@ function Requests() {
         searchPhone
 
     ]);
+    const loadStats = () => {
+        const token =
+            localStorage.getItem("token");
+
+        axios.get(
+            `${API_URL}/admin/dashboard/stats`,
+            {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+        )
+            .then(res => {
+                setStats(res.data);
+            });
+    };
+
     const assignEmployee = async (requestId) => {
 
         const employeeId =
@@ -188,42 +202,32 @@ function Requests() {
         const token =
             localStorage.getItem("token");
 
-
-        await axios.post(
-            `${API_URL}/employee/tasks/${requestId}/assign/${employeeId}`,
-            {},
-            {
-                headers: {
-                    Authorization:
-                        `Bearer ${token}`
+        try {
+            await axios.post(
+                `${API_URL}/employee/tasks/${requestId}/assign/${employeeId}`,
+                {},
+                {
+                    headers: {
+                        Authorization:
+                            `Bearer ${token}`
+                    }
                 }
-            }
-        );
+            );
 
-        alert("Assigned Successfully");
-        loadRequests();
+            alert("Assigned Successfully");
+            loadRequests();
+            loadStats();
+        } catch (err) {
+            console.error(err);
+            alert(err.response?.data?.message || "Failed to assign employee.");
+        }
 
     };
     useEffect(() => {
         const token =
             localStorage.getItem("token");
         loadRequests();
-        axios.get(
-
-            `${API_URL}/admin/dashboard/stats`,
-
-            {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-
-        )
-            .then(res => {
-
-                setStats(res.data);
-
-            });
+        loadStats();
         axios.get(
             (`${API_URL}/employees`),
             {
@@ -252,31 +256,6 @@ function Requests() {
         dateFilter
 
     ]);
-
-    const acceptRequest = async (requestId) => {
-
-        const token =
-            localStorage.getItem("token");
-
-        await axios.post(
-            `${API_URL}/employee/tasks/${requestId}/self-assign`,
-            {},
-            {
-                headers: {
-                    Authorization:
-                        `Bearer ${token}`
-                }
-            }
-        );
-
-        setAcceptedRequests([
-            ...acceptedRequests,
-            requestId
-        ]);
-
-        alert("Request Accepted");
-        loadRequests();
-    };
 
     const totalRequests = stats.totalRequests;
 
@@ -518,8 +497,6 @@ function Requests() {
 
                                     {role === "OWNER" && <th>Assignment</th>}
 
-                                    {role === "EMPLOYEE" && <th>Action</th>}
-
                                 </tr>
 
                                 </thead>
@@ -678,7 +655,7 @@ function Requests() {
 
                                                                 </div>
 
-                                                                :
+                                                                : request.status !== "COMPLETED" ?
 
                                                                 <div className="assignment-actions">
 
@@ -748,38 +725,11 @@ function Requests() {
 
                                                                 </div>
 
+                                                                :
+
+                                                                <span className="status-badge">Unassigned</span>
+
                                                         )}
-
-                                                        {role === "EMPLOYEE" &&
-                                                            request.status === "ASSIGNED" && (
-
-                                                                <button
-
-                                                                    className="accept-button"
-
-                                                                    disabled={
-                                                                        acceptedRequests.includes(request.id)
-                                                                    }
-
-                                                                    onClick={() =>
-                                                                        acceptRequest(request.id)
-                                                                    }
-
-                                                                >
-
-                                                                    {
-
-                                                                        acceptedRequests.includes(request.id)
-
-                                                                            ? "Accepted"
-
-                                                                            : "Accept"
-
-                                                                    }
-
-                                                                </button>
-
-                                                            )}
 
                                                     </td>
 

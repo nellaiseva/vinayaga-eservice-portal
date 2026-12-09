@@ -32,7 +32,33 @@ public class RequestAccessService {
         this.employeeRepository = employeeRepository;
     }
 
+    /**
+     * Enforces READ access to a customer request and its associated read-only views
+     * (documents, document status, downloads/previews, receipts, form responses).
+     * Allowed for OWNER, the owning CUSTOMER, or any authenticated active EMPLOYEE.
+     */
     public CustomerRequest requireRequestAccess(
+            Long requestId,
+            Authentication authentication) {
+
+        CustomerRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Request not found."));
+
+        if (hasAuthority(authentication, "OWNER")
+                || isRequestCustomer(request, authentication)
+                || isActiveEmployee(authentication)) {
+            return request;
+        }
+
+        throw new AccessDeniedException("You are not authorized to access this request.");
+    }
+
+    /**
+     * Enforces WRITE access for uploading/modifying customer-side request documents.
+     * Allowed only for OWNER, the owning CUSTOMER, or the assigned active EMPLOYEE.
+     */
+    public CustomerRequest requireCustomerDocumentUploadAccess(
             Long requestId,
             Authentication authentication) {
 
@@ -46,7 +72,24 @@ public class RequestAccessService {
             return request;
         }
 
-        throw new AccessDeniedException("You are not authorized to access this request.");
+        throw new AccessDeniedException("You are not authorized to upload documents for this request.");
+    }
+
+    /**
+     * Enforces access for employee-wide endpoints (request listing, stats, details lookup).
+     * Rejects unauthenticated users, customers, missing employee profiles, and inactive employees.
+     */
+    public Employee requireActiveEmployeeOrOwnerAccess(Authentication authentication) {
+        if (hasAuthority(authentication, "OWNER")) {
+            return null;
+        }
+        if (hasAuthority(authentication, "EMPLOYEE")) {
+            Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
+            if (employee != null && !Boolean.FALSE.equals(employee.getActive())) {
+                return employee;
+            }
+        }
+        throw new AccessDeniedException("Active employee or owner access is required.");
     }
 
     public CustomerRequest requirePaymentAccess(
@@ -109,7 +152,9 @@ public class RequestAccessService {
             Long requestId,
             Authentication authentication) {
 
-        CustomerRequest request = requireRequestAccess(requestId, authentication);
+        CustomerRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() ->
+                        new ResourceNotFoundException("Request not found."));
 
         if (!hasAuthority(authentication, "OWNER")
                 && !isAssignedEmployee(request, authentication)) {
@@ -156,6 +201,14 @@ public class RequestAccessService {
                 && Objects.equals(request.getPhoneNumber(), authentication.getName());
     }
 
+    private boolean isActiveEmployee(Authentication authentication) {
+        if (!hasAuthority(authentication, "EMPLOYEE")) {
+            return false;
+        }
+        Employee employee = employeeRepository.findByPhoneNumber(authentication.getName());
+        return employee != null && !Boolean.FALSE.equals(employee.getActive());
+    }
+
     private boolean isAssignedEmployee(
             CustomerRequest request,
             Authentication authentication) {
@@ -168,6 +221,7 @@ public class RequestAccessService {
         Task task = taskRepository.findByRequestId(request.getId());
 
         return employee != null
+                && !Boolean.FALSE.equals(employee.getActive())
                 && task != null
                 && task.getEmployee() != null
                 && Objects.equals(task.getEmployee().getId(), employee.getId());

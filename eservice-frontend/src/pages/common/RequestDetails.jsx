@@ -25,6 +25,8 @@ function RequestDetails() {
     const [documentToDelete, setDocumentToDelete] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState("");
+    const [employeeRequestMeta, setEmployeeRequestMeta] = useState(null);
+    const [previewDoc, setPreviewDoc] = useState(null);
     const customerDocuments = (documents || []).filter(
         doc => !doc.resultDocument
     );
@@ -88,6 +90,7 @@ function RequestDetails() {
 
         const token =
             localStorage.getItem("token");
+        const role = localStorage.getItem("role");
 
         const loadData = async () => {
 
@@ -100,7 +103,8 @@ function RequestDetails() {
                     formResponse,
                     customerRes,
                     resultRes,
-                    statusRes
+                    statusRes,
+                    empMetaRes
                 ] = await Promise.all([
 
                     axios.get(
@@ -151,7 +155,19 @@ function RequestDetails() {
                                     `Bearer ${token}`
                             }
                         }
-                    ).catch(() => ({ data: null }))
+                    ).catch(() => ({ data: null })),
+
+                    (role === "EMPLOYEE" || role === "OWNER")
+                        ? axios.get(
+                            `${API_URL}/employee/requests/${id}`,
+                            {
+                                headers: {
+                                    Authorization:
+                                        `Bearer ${token}`
+                                }
+                            }
+                        ).catch(() => ({ data: null }))
+                        : Promise.resolve({ data: null })
 
                 ]);
 
@@ -165,6 +181,9 @@ function RequestDetails() {
 
                 if (statusRes?.data) {
                     setDocumentStatusSummary(statusRes.data);
+                }
+                if (empMetaRes?.data) {
+                    setEmployeeRequestMeta(empMetaRes.data);
                 }
 
                 if (requestRes.data?.service?.id) {
@@ -255,11 +274,53 @@ function RequestDetails() {
         }
     };
 
+    const previewDocument = async (documentId, fileName, docTitle) => {
+        try {
+            const token = localStorage.getItem("token");
+            const response = await axios.get(
+                `${API_URL}/documents/preview/${documentId}`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    },
+                    responseType: "blob"
+                }
+            );
+            const contentType = response.headers["content-type"] || "application/octet-stream";
+            const blob = new Blob([response.data], { type: contentType });
+            const url = window.URL.createObjectURL(blob);
+            setPreviewDoc({
+                id: documentId,
+                url,
+                contentType,
+                fileName: fileName || "document",
+                title: docTitle || fileName || "Document Preview"
+            });
+        } catch (error) {
+            console.error("Document preview failed:", error);
+            alert("Failed to preview document.");
+        }
+    };
+
+    const closePreview = () => {
+        if (previewDoc?.url) {
+            window.URL.revokeObjectURL(previewDoc.url);
+        }
+        setPreviewDoc(null);
+    };
+
     const loggedInPhone = localStorage.getItem("customerPhone") || localStorage.getItem("phoneNumber");
+    const loggedInEmployeeId = localStorage.getItem("employeeId");
     const userRole = localStorage.getItem("role");
     const isOwningCustomer = Boolean(userRole === "CUSTOMER" && loggedInPhone && request && loggedInPhone === request.phoneNumber);
-    const canDeleteCustomerDocs = (userRole === "OWNER") || (Boolean(loggedInPhone && request && loggedInPhone === request.phoneNumber));
+    const canDeleteCustomerDocs = (userRole === "OWNER") || isOwningCustomer;
     const canCustomerUploadLater = isOwningCustomer && request?.status !== "COMPLETED";
+    const isAssignedToLoggedInEmployee = Boolean(
+        userRole === "EMPLOYEE"
+        && employeeRequestMeta?.assignedEmployeeId
+        && loggedInEmployeeId
+        && String(employeeRequestMeta.assignedEmployeeId) === String(loggedInEmployeeId)
+    );
 
     const isUploadedLater = (doc) => {
         if (!doc?.uploadedAt || !request?.createdAt) return false;
@@ -503,6 +564,39 @@ function RequestDetails() {
                                 {request.service?.serviceName}
 
                             </h1>
+
+                            {request.service?.description && (
+                                <p className="request-service-description">
+                                    {request.service.description}
+                                </p>
+                            )}
+
+                            {(userRole === "EMPLOYEE" || userRole === "OWNER") && employeeRequestMeta && (
+                                <div className="request-assignment-meta">
+                                    {employeeRequestMeta.assignedEmployeeName ? (
+                                        <span
+                                            className={`assignment-indicator ${
+                                                isAssignedToLoggedInEmployee
+                                                    ? "indicator-self"
+                                                    : "indicator-other"
+                                            }`}
+                                        >
+                                            {isAssignedToLoggedInEmployee
+                                                ? `Assigned to You (${employeeRequestMeta.assignedEmployeeName})`
+                                                : `Assigned to ${employeeRequestMeta.assignedEmployeeName}`}
+                                        </span>
+                                    ) : (
+                                        <span className="assignment-indicator indicator-unassigned">
+                                            Unassigned
+                                        </span>
+                                    )}
+                                    {employeeRequestMeta.taskStatus && (
+                                        <span className="task-status-indicator">
+                                            Task: {employeeRequestMeta.taskStatus.replaceAll("_", " ")}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
 
                         </div>
 
@@ -763,6 +857,16 @@ function RequestDetails() {
 
                                                                     <button
                                                                         type="button"
+                                                                        onClick={() => previewDocument(doc.id, doc.fileName, doc.documentName)}
+                                                                        className="preview-icon"
+                                                                        title="Preview document"
+                                                                        aria-label={`Preview ${doc.documentName}`}
+                                                                    >
+                                                                        👁
+                                                                    </button>
+
+                                                                    <button
+                                                                        type="button"
                                                                         onClick={() => downloadDocument(doc.id, doc.fileName)}
                                                                         className="download-icon"
                                                                         title="Download document"
@@ -872,6 +976,22 @@ function RequestDetails() {
                                                         <button
                                                             type="button"
                                                             onClick={() =>
+                                                                previewDocument(
+                                                                    doc.id,
+                                                                    doc.fileName,
+                                                                    doc.documentName
+                                                                )
+                                                            }
+                                                            className="preview-icon"
+                                                            title="Preview document"
+                                                            aria-label={`Preview ${doc.documentName}`}
+                                                        >
+                                                            👁
+                                                        </button>
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
                                                                 downloadDocument(
                                                                     doc.id,
                                                                     doc.fileName
@@ -931,29 +1051,67 @@ function RequestDetails() {
 
                                                 resultDocuments.map(doc => (
 
-                                                    <button
+                                                    <div
                                                         key={doc.id}
-                                                        onClick={() =>
-                                                            downloadDocument(
-                                                                doc.id,
-                                                                doc.fileName
-                                                            )
-                                                        }                                                        className="result-document-card"
+                                                        className="result-document-card"
                                                     >
-                                                        <div className="document-info">
-        <span className="document-icon">
-            📜
-        </span>
+                                                        <div
+                                                            className="document-info clickable"
+                                                            onClick={() =>
+                                                                downloadDocument(
+                                                                    doc.id,
+                                                                    doc.fileName
+                                                                )
+                                                            }
+                                                            role="button"
+                                                            tabIndex={0}
+                                                            onKeyDown={(e) => {
+                                                                if (e.key === "Enter" || e.key === " ") {
+                                                                    downloadDocument(doc.id, doc.fileName);
+                                                                }
+                                                            }}
+                                                        >
+                                                            <span className="document-icon">
+                                                                📜
+                                                            </span>
 
                                                             <span className="document-name">
-            {doc.documentName}
-        </span>
+                                                                {doc.documentName}
+                                                            </span>
                                                         </div>
 
-                                                        <span className="download-icon">
-        ⬇
-    </span>
-                                                    </button>
+                                                        <div className="document-actions">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    previewDocument(
+                                                                        doc.id,
+                                                                        doc.fileName,
+                                                                        doc.documentName
+                                                                    )
+                                                                }
+                                                                className="preview-icon"
+                                                                title="Preview result document"
+                                                                aria-label={`Preview ${doc.documentName}`}
+                                                            >
+                                                                👁
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    downloadDocument(
+                                                                        doc.id,
+                                                                        doc.fileName
+                                                                    )
+                                                                }
+                                                                className="download-icon"
+                                                                title="Download result document"
+                                                                aria-label={`Download ${doc.documentName}`}
+                                                            >
+                                                                ⬇
+                                                            </button>
+                                                        </div>
+                                                    </div>
                                                 ))
 
                                             }
@@ -1086,6 +1244,53 @@ function RequestDetails() {
                 onConfirm={handleConfirmDelete}
                 onCancel={handleCancelDelete}
             />
+
+            {previewDoc && (
+                <div className="doc-preview-overlay" onClick={closePreview}>
+                    <div className="doc-preview-modal" onClick={(e) => e.stopPropagation()}>
+                        <div className="doc-preview-header">
+                            <h3 className="doc-preview-title">{previewDoc.title}</h3>
+                            <div className="doc-preview-controls">
+                                <button
+                                    type="button"
+                                    className="download-icon"
+                                    onClick={() => downloadDocument(previewDoc.id, previewDoc.fileName)}
+                                    title="Download document"
+                                >
+                                    ⬇
+                                </button>
+                                <button
+                                    type="button"
+                                    className="doc-preview-close"
+                                    onClick={closePreview}
+                                    aria-label="Close preview"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        </div>
+                        <div className="doc-preview-body">
+                            {previewDoc.contentType.startsWith("image/") ? (
+                                <img
+                                    src={previewDoc.url}
+                                    alt={previewDoc.title}
+                                    className="doc-preview-image"
+                                />
+                            ) : previewDoc.contentType === "application/pdf" ? (
+                                <iframe
+                                    src={previewDoc.url}
+                                    title={previewDoc.title}
+                                    className="doc-preview-frame"
+                                />
+                            ) : (
+                                <p className="no-documents-message">
+                                    Preview not available for this file type. Use the download button above.
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
         </div>
 

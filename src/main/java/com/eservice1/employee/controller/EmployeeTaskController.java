@@ -157,7 +157,7 @@ public class EmployeeTaskController {
     ) {
 
         return taskService.getDashboardStats(
-                authentication.getName()
+                authentication
         );
 
     }

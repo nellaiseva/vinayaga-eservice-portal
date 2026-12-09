@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import axios from "axios";
 import Navbar from "../../components/Navbar";
 import { API_URL } from "../../config";
@@ -28,6 +29,7 @@ function EmployeeRequests() {
     const [totalElements, setTotalElements] = useState(0);
 
     const [loading, setLoading] = useState(false);
+    const loggedInEmployeeId = localStorage.getItem("employeeId");
     const [stats, setStats] = useState({
 
         totalRequests: 0,
@@ -41,33 +43,28 @@ function EmployeeRequests() {
         completedRequests: 0
 
     });
-    useEffect(() => {
-        loadRequests();
+    const loadStats = () => {
         const token =
             localStorage.getItem("token");
 
         axios.get(
-
             `${API_URL}/employee/requests/stats`,
-
             {
-
                 headers: {
-
                     Authorization:
                         `Bearer ${token}`
-
                 }
-
             }
-
         )
-
             .then(res => {
-
                 setStats(res.data);
+            })
+            .catch(console.error);
+    };
 
-            });
+    useEffect(() => {
+        loadRequests();
+        loadStats();
     }, [
 
         page,
@@ -205,13 +202,18 @@ function EmployeeRequests() {
             );
 
 
-            loadRequests();
+            await loadRequests();
+            loadStats();
             alert("Request assigned successfully");
         } catch (error) {
 
             alert(
 
-                error.response?.data
+                error.response?.data?.message
+
+                ||
+
+                (typeof error.response?.data === "string" ? error.response.data : null)
 
                 ||
 
@@ -344,7 +346,7 @@ function EmployeeRequests() {
 
                         <p className="employee-requests-subtitle">
 
-                            Browse pending requests and assign them to yourself.
+                            View all customer requests, inspection details, documents, or claim unassigned requests.
 
                         </p>
 
@@ -416,6 +418,8 @@ function EmployeeRequests() {
 
                                 <th>Status</th>
 
+                                <th>Assigned To</th>
+
                                 <th>Action</th>
 
                             </tr>
@@ -433,7 +437,7 @@ function EmployeeRequests() {
                                         <tr>
 
                                             <td
-                                                colSpan="6"
+                                                colSpan="7"
                                                 className="empty-row"
                                             >
 
@@ -447,7 +451,14 @@ function EmployeeRequests() {
 
                                     :
 
-                                    requests.map(request => (
+                                    requests.map(request => {
+                                        const isAssignedToMe = Boolean(
+                                            request.assignedEmployeeId
+                                            && loggedInEmployeeId
+                                            && String(request.assignedEmployeeId) === String(loggedInEmployeeId)
+                                        );
+
+                                        return (
 
                                         <tr
                                             key={request.id}
@@ -456,7 +467,12 @@ function EmployeeRequests() {
 
                                             <td>
 
-                                                #{request.id}
+                                                <Link
+                                                    to={`/request-details/${request.id}`}
+                                                    className="request-id-link"
+                                                >
+                                                    #{request.id}
+                                                </Link>
 
                                             </td>
 
@@ -539,63 +555,47 @@ function EmployeeRequests() {
 
                                             </td>
 
+                                            <td>
+                                                {request.assignedEmployeeName ? (
+                                                    <span
+                                                        className={`assignment-pill ${
+                                                            isAssignedToMe ? "assignment-self" : "assignment-other"
+                                                        }`}
+                                                    >
+                                                        {isAssignedToMe
+                                                            ? `Assigned to You (${request.assignedEmployeeName})`
+                                                            : `Assigned to: ${request.assignedEmployeeName}`}
+                                                    </span>
+                                                ) : (
+                                                    <span className="assignment-pill assignment-unassigned">
+                                                        Unassigned
+                                                    </span>
+                                                )}
+                                            </td>
+
                                             <td className="action-cell">
+                                                <div className="action-buttons-group">
+                                                    <Link
+                                                        to={`/request-details/${request.id}`}
+                                                        className="view-details-button"
+                                                    >
+                                                        View Details
+                                                    </Link>
 
-                                                {
-
-                                                    request.status === "PENDING"
-
-                                                        ?
-
-                                                        (
-
-                                                            <button
-
-                                                                className="self-assign-button"
-
-                                                                onClick={() =>
-
-                                                                    selfAssign(request.id)
-
-                                                                }
-
-                                                            >
-
-                                                                Self Assign
-
-                                                            </button>
-
-                                                        )
-
-                                                        :
-
-                                                        (
-
-                                                            <button
-
-                                                                className="assigned-button"
-
-                                                                disabled
-
-                                                            >
-
-                                                                Assigned To:
-
-                                                                {" "}
-
-                                                                {request.assignedEmployeeName}
-
-                                                            </button>
-
-                                                        )
-
-                                                }
-
+                                                    {request.status === "PENDING" && !request.assignedEmployeeId && (
+                                                        <button
+                                                            className="self-assign-button"
+                                                            onClick={() => selfAssign(request.id)}
+                                                        >
+                                                            Self Assign
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </td>
 
                                         </tr>
 
-                                    ))
+                                    ); })
 
                             }
 

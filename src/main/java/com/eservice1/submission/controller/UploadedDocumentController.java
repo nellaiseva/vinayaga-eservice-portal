@@ -48,19 +48,7 @@ public class UploadedDocumentController {
                 .findById(documentId)
                 .orElseThrow();
 
-        requestAccessService.requireRequestAccess(
-                document.getRequest().getId(),
-                authentication
-        );
-
-        byte[] fileBytes;
-        Path localFilePath = resolveLocalFilePath(document.getFilePath());
-        if (localFilePath != null && Files.isRegularFile(localFilePath)) {
-            fileBytes = Files.readAllBytes(localFilePath);
-        } else {
-            fileBytes = storageService.download(document.getFilePath());
-        }
-
+        byte[] fileBytes = loadAuthorizedDocumentBytes(document, authentication);
         String safeFileName = sanitizeFileName(document.getFileName());
 
         return ResponseEntity.ok()
@@ -71,6 +59,58 @@ public class UploadedDocumentController {
                 .contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .contentLength(fileBytes.length)
                 .body(fileBytes);
+    }
+
+    @GetMapping("/preview/{documentId}")
+    public ResponseEntity<byte[]> previewDocument(
+            @PathVariable Long documentId,
+            Authentication authentication) throws IOException {
+
+        UploadedDocument document = documentRepository
+                .findById(documentId)
+                .orElseThrow();
+
+        byte[] fileBytes = loadAuthorizedDocumentBytes(document, authentication);
+        String safeFileName = sanitizeFileName(document.getFileName());
+
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "inline; filename=\"" + safeFileName + "\""
+                )
+                .contentType(resolvePreviewMediaType(safeFileName))
+                .contentLength(fileBytes.length)
+                .body(fileBytes);
+    }
+
+    private byte[] loadAuthorizedDocumentBytes(
+            UploadedDocument document,
+            Authentication authentication) throws IOException {
+
+        requestAccessService.requireRequestAccess(
+                document.getRequest().getId(),
+                authentication
+        );
+
+        Path localFilePath = resolveLocalFilePath(document.getFilePath());
+        if (localFilePath != null && Files.isRegularFile(localFilePath)) {
+            return Files.readAllBytes(localFilePath);
+        }
+        return storageService.download(document.getFilePath());
+    }
+
+    private MediaType resolvePreviewMediaType(String fileName) {
+        String lower = fileName != null ? fileName.toLowerCase() : "";
+        if (lower.endsWith(".pdf")) {
+            return MediaType.APPLICATION_PDF;
+        }
+        if (lower.endsWith(".png")) {
+            return MediaType.IMAGE_PNG;
+        }
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
+            return MediaType.IMAGE_JPEG;
+        }
+        return MediaType.APPLICATION_OCTET_STREAM;
     }
 
     @DeleteMapping("/{documentId}")

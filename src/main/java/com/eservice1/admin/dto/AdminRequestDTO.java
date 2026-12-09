@@ -18,6 +18,10 @@ public class AdminRequestDTO {
 
     private String assignedEmployeeName;
 
+    private Long taskId;
+
+    private String taskStatus;
+
     private LocalDateTime createdAt;
     public AdminRequestDTO() {
     }
@@ -85,6 +89,22 @@ public class AdminRequestDTO {
     }
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getTaskId() {
+        return taskId;
+    }
+
+    public void setTaskId(Long taskId) {
+        this.taskId = taskId;
+    }
+
+    public String getTaskStatus() {
+        return taskStatus;
+    }
+
+    public void setTaskStatus(String taskStatus) {
+        this.taskStatus = taskStatus;
     }
 
 

@@ -7,6 +7,7 @@ import com.eservice1.submission.entity.CustomerRequest;
 import com.eservice1.submission.repository.CustomerRequestRepository;
 import org.springframework.stereotype.Service;
 import com.eservice1.common.dto.PageResponseDTO;
+import com.eservice1.common.exception.ResourceNotFoundException;
 import com.eservice1.common.util.PaginationMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -147,6 +148,14 @@ public class AdminRequestService {
                 dtoPage
         );
     }
+
+    public AdminRequestDTO getRequestDetails(Long requestId) {
+        CustomerRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Request not found."));
+        Task task = taskRepository.findByRequestId(requestId);
+        return convertToDTO(request, task);
+    }
+
     private AdminRequestDTO convertToDTO(
 
             CustomerRequest request,
@@ -184,19 +193,19 @@ public class AdminRequestService {
 
 
 
-        if (
-                task != null &&
-                        task.getEmployee() != null
-        ) {
-
-            dto.setAssignedEmployeeId(
-                    task.getEmployee().getId()
-            );
-
-            dto.setAssignedEmployeeName(
-                    task.getEmployee().getName()
-            );
-
+        if (task != null) {
+            dto.setTaskId(task.getId());
+            if (task.getStatus() != null) {
+                dto.setTaskStatus(task.getStatus().name());
+            }
+            if (task.getEmployee() != null) {
+                dto.setAssignedEmployeeId(
+                        task.getEmployee().getId()
+                );
+                dto.setAssignedEmployeeName(
+                        task.getEmployee().getName()
+                );
+            }
         }
 
         return dto;

@@ -792,15 +792,23 @@ Thank you.`;
 
                                 :
 
-                                task.status==="ACCEPTED"
+                                task.status==="IN_PROGRESS"
 
                                     ?
 
-                                    "employee-status-accepted"
+                                    "employee-status-in-progress"
 
                                     :
 
-                                    "employee-status-pending"
+                                    task.status==="ACCEPTED"
+
+                                        ?
+
+                                        "employee-status-accepted"
+
+                                        :
+
+                                        "employee-status-pending"
 
                         }
 
@@ -808,7 +816,7 @@ Thank you.`;
 
                     >
 
-                        {task.status}
+                        {task.status ? task.status.replaceAll("_", " ") : "-"}
 
                     </span>
 
@@ -878,7 +886,7 @@ Thank you.`;
 
                                                 )}
 
-                                                {task.status==="ACCEPTED"
+                                                {(task.status==="IN_PROGRESS" || task.status==="ACCEPTED")
 
                                                     &&
 
@@ -920,7 +928,7 @@ Thank you.`;
 
                                                 }
 
-                                                {task.status==="ACCEPTED"
+                                                {(task.status==="IN_PROGRESS" || task.status==="ACCEPTED")
 
                                                     &&
 

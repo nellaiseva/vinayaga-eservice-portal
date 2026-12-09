@@ -753,6 +753,9 @@ public class EmployeeService {
                 taskRepository.countByEmployeeIdAndStatus(
                         employeeId,
                         com.eservice1.employee.entity.TaskStatus.IN_PROGRESS
+                ) + taskRepository.countByEmployeeIdAndStatus(
+                        employeeId,
+                        com.eservice1.employee.entity.TaskStatus.ACCEPTED
                 )
 
         );

@@ -364,7 +364,7 @@ public class ConcurrencyAndTransactionHardeningTest {
 
         Task finalTask = taskRepository.findByRequestId(requestId);
         assertNotNull(finalTask.getEmployee());
-        assertEquals(TaskStatus.ACCEPTED, finalTask.getStatus());
+        assertEquals(TaskStatus.IN_PROGRESS, finalTask.getStatus());
         assertEquals(RequestStatus.IN_PROGRESS, finalTask.getRequest().getStatus());
     }
 

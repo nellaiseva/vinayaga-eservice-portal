@@ -423,6 +423,16 @@ STATUS BADGES
 
 }
 
+.assigned-status{
+
+    background:#f3e8ff;
+
+    color:#6b21a8;
+
+    border:1px solid #d8b4fe;
+
+}
+
 .progress-status{
 
     background:#eaf4ff;

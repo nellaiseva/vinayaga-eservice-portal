@@ -408,6 +408,66 @@
 
     text-align:center;
 }
+
+.request-id-link{
+    color:#4f46e5;
+    font-weight:700;
+    text-decoration:none;
+}
+
+.request-id-link:hover{
+    text-decoration:underline;
+}
+
+.assignment-pill{
+    display:inline-flex;
+    align-items:center;
+    padding:6px 12px;
+    border-radius:999px;
+    font-size:.82rem;
+    font-weight:600;
+}
+
+.assignment-self{
+    background:#dcfce7;
+    color:#15803d;
+}
+
+.assignment-other{
+    background:#dbeafe;
+    color:#1d4ed8;
+}
+
+.assignment-unassigned{
+    background:#f3f4f6;
+    color:#4b5563;
+}
+
+.action-buttons-group{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    flex-wrap:wrap;
+}
+
+.view-details-button{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    padding:10px 18px;
+    border-radius:12px;
+    background:#e0e7ff;
+    color:#3730a3;
+    font-size:.9rem;
+    font-weight:600;
+    text-decoration:none;
+    transition:.25s;
+}
+
+.view-details-button:hover{
+    background:#c7d2fe;
+}
 /*=========================================================
     PAGINATION
 =========================================================*/
